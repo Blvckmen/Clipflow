@@ -48,9 +48,10 @@ const actionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("remove"),id:z.string().uuid()}),
  z.object({action:z.literal("settings"),settings:settingsSchema}),
  z.object({action:z.literal("control"),control:z.enum(["running","paused","stopped"])}),
- z.object({action:z.literal("token")}),
+ // confirm: the owner agreed to disconnect the PC that's using the current token (asked when it's connected).
+ z.object({action:z.literal("token"),confirm:z.boolean().optional()}),
  // A one-time pairing code (lib/pairing.mjs) the PC trades for a token through POST /api/worker/pair.
- z.object({action:z.literal("pairCode")}),
+ z.object({action:z.literal("pairCode"),confirm:z.boolean().optional()}),
  z.object({action:z.literal("deleteClip"),id:z.string().uuid()}),
  // Discord alerts: connect a webhook (sends a test message first), send a test, or remove it.
  z.object({action:z.literal("discord"),op:z.enum(["connect","test","remove"]),url:z.string().trim().max(300).optional()}),
@@ -812,6 +813,12 @@ export async function POST(request:Request){
    message=payload.op==="make"?"Making "+found+" viewer clip"+(found===1?"":"s")+". The worker PC downloads "+(found===1?"it":"them")+" on its next check (within a minute).":"Dismissed "+found+" viewer clip"+(found===1?"":"s")+".";
   }
   let token:string|undefined,pairCode:string|undefined,pairExpires:string|undefined;
+  // A new token (made now, or when a PC uses a pairing code) revokes the current one. While the PC using it is
+  // connected, that cuts it off until it gets the new one, so it needs the owner's confirm (the page asks).
+  if((payload.action==="token"||payload.action==="pairCode")&&!payload.confirm){
+   const seen=(await db.prepare("SELECT last_seen FROM worker_tokens WHERE owner=?").bind(owner).first<{last_seen:string|null}>())?.last_seen;
+   if(seen&&Date.now()-Date.parse(seen)<ENGINE_FRESH_MS)return Response.json({error:"Your PC is connected with the current worker token. "+(payload.action==="token"?"Replacing it":"Pairing another PC")+" disconnects it until it gets the new token. Confirm to go ahead.",needsConfirm:true},{status:409});
+  }
   if(payload.action==="pairCode"){
    pairCode=newPairCode();pairExpires=new Date(Date.now()+PAIR_TTL_MS).toISOString();
    // One code at a time: a new one replaces the last. The token is only made when a PC uses the code.

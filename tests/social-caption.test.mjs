@@ -48,6 +48,8 @@ function database() {
   sqlite.exec(`CREATE TABLE clips(id TEXT PRIMARY KEY,owner TEXT,streamer_id TEXT,reason TEXT,transcript TEXT,edit TEXT,edit_rev INTEGER DEFAULT 0,post_caption TEXT,caption_source TEXT,caption_error TEXT,caption_tries INTEGER DEFAULT 0,review TEXT DEFAULT 'approved',created_at TEXT);
     CREATE TABLE streamers(id TEXT,owner TEXT,name TEXT,platform TEXT,live_title TEXT);
     CREATE TABLE preferences(owner TEXT,caption_notes TEXT,ai_captions INTEGER);
+    -- The partial index fillCaptions reads through (INDEXED BY), as in migration 0035.
+    CREATE INDEX clips_caption_due ON clips(created_at) WHERE post_caption IS NULL AND caption_tries < 3;
     INSERT INTO streamers VALUES('stream','owner','Dan','Twitch',NULL);
     INSERT INTO preferences VALUES('owner','#garden',1);`);
   const env = { DB: { prepare(sql) { return { bind(...args) { return {
