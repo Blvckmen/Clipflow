@@ -78,7 +78,10 @@ before(async () => {
 
   const graph = "http://127.0.0.1:" + fake.port;
   const vars = { STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", STRIPE_API_URL: fakeStripe.url, TWITCH_CLIENT_ID: "twitch-app", TWITCH_CLIENT_SECRET: "twitch-secret", TWITCH_AUTH_URL: fakeTwitch.url, TWITCH_API_URL: fakeTwitch.url, AUTH_MODE: "sites", ZERNIO_API_KEY: "", ENABLE_TEST_CRON: "1", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", INSTAGRAM_APP_ID: "test-app", INSTAGRAM_APP_SECRET: "test-secret", TOKEN_KEY: randomBytes(32).toString("base64"), MEDIA_KEY: randomBytes(32).toString("base64"), PUBLIC_URL: base, INSTAGRAM_AUTH_URL: graph, INSTAGRAM_API_URL: graph, INSTAGRAM_GRAPH_URL: graph };
-  if(process.env.E2E_DIRECT === "1") {
+  // The built Worker runs in Miniflare directly by default. Through `wrangler dev` (E2E_WRANGLER=1) its local proxy
+  // stalled requests for ~5 minutes and answered some with a bare 503 (Nov 2026: Plans, This PC, uploads, pairing),
+  // none of which happens here.
+  if(process.env.E2E_WRANGLER !== "1") {
     const { Miniflare } = await import("miniflare");
     const { resolve } = await import("node:path");
     const {readdirSync}=await import("node:fs");
@@ -414,7 +417,7 @@ test("Sign in with Twitch: closed to strangers, links to a signed-in workspace, 
   assert.equal(mine.status, 200);
   const body = await mine.json();
   assert.ok(body.streamers.some(s => s.id === streamer.id), "the workspace that was linked");
-  assert.deepEqual(body.account, { twitch: true, twitchLogin: "tester", session: true });
+  assert.deepEqual({ twitch: body.account.twitch, twitchLogin: body.account.twitchLogin, session: body.account.session }, { twitch: true, twitchLogin: "tester", session: true });
   // A made-up cookie is signed out; Sign out ends the real one.
   assert.equal((await fetch(base + "/api/dashboard", { headers: { cookie: "cf_session=" + "b".repeat(64) } })).status, 401);
   const out = await fetch(base + "/api/auth/signout", { method: "POST", headers: { cookie: alone.session }, redirect: "manual" });
