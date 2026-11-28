@@ -84,6 +84,28 @@ test("short clips are reused without back-to-back repeats", () => {
   }
 });
 
+test("one clip: its best moments, in time order, never the same seconds twice", () => {
+  const energy = flat(52); energy[12] = 1; energy[40] = 0.9; energy[25] = 0.8;
+  for (const mode of AUTOCUT.modes) {
+    const plan = planAutocut([clip("solo", { energy })], opts({ mode, length: 20 }));
+    assert.ok(Math.abs(sum(plan) - 20) <= 0.25 + 1e-6, mode + ": " + sum(plan));
+    for (let i = 1; i < plan.shots.length; i++) assert.ok(plan.shots[i].start >= plan.shots[i - 1].end - 1e-6, mode + " overlaps or goes back: " + JSON.stringify(plan.shots));
+    assert.ok(plan.shots.some(s => s.start <= 12 && s.end >= 12.5), mode + " misses the loudest second");
+  }
+  assert.equal(AUTOCUT.minClips, 1);
+});
+
+test("one clip: a version nearly as long as the clip still fills the length, dropping the dullest part", () => {
+  const energy = flat(52); for (let s = 30; s < 38; s++) energy[s] = 0; for (const s of [8, 15, 22, 41]) energy[s] = 1;
+  for (const pace of AUTOCUT.paces) for (const variant of [0, 1]) {
+    const plan = planAutocut([clip("solo", { energy })], opts({ length: 30, pace }), variant);
+    assert.ok(Math.abs(sum(plan) - 30) <= 0.25 + 1e-6, pace + "/" + variant + ": " + sum(plan));
+    for (const s of plan.shots) assert.ok(!inside(s.start, talk(52)) && !inside(s.end, talk(52)), "cut in a word: " + JSON.stringify(s));
+  }
+  const fill = planAutocut([clip("solo", { trim: { start: 0, end: 20 } })], opts({ length: 20 }));
+  assert.ok(Math.abs(sum(fill) - 20) <= 0.25 + 1e-6, "the whole clip: " + sum(fill));
+});
+
 test("shotLength by mode and pace", () => {
   assert.equal(shotLength("montage", "balanced"), 4);
   assert.equal(shotLength("montage", "fast"), 2.5);

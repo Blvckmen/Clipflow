@@ -7,27 +7,35 @@ import { ArrowLeft, ArrowRight, Loader2, Scissors, X } from "lucide-react";
 import { ClipThumb } from "./clip-thumb";
 import { AUTOCUT } from "../lib/autocut.mjs";
 
-type Thumb = { id: string; edit_rev: number; thumb_rev?: number | null; render_state: string | null; streamer: string | null };
+// duration: the clip's finished length, to offer only montage lengths its footage can fill without repeating itself.
+type Thumb = { id: string; edit_rev: number; thumb_rev?: number | null; render_state: string | null; streamer: string | null; duration?: number };
 type Shot = { clip: string; start: number; end: number };
 type Plan = { shots: Shot[]; duration: number };
 const MODES: Record<string, string> = { montage: "Montage", hype: "Hype", story: "Story", cinematic: "Cinematic" };
 const PACES: Record<string, string> = { relaxed: "Relaxed", balanced: "Balanced", fast: "Fast" };
 const TRANSITIONS: Record<string, string> = { cut: "Cuts", fade: "Fades" };
 
-function Chips({ label, options, value, onChange }: { label: string; options: Record<string, string>; value: string; onChange: (v: string) => void }) {
+function Chips({ label, options, value, onChange, off = [] }: { label: string; options: Record<string, string>; value: string; onChange: (v: string) => void; off?: string[] }) {
   return <div className="ac-row" role="group" aria-label={label}><span className="ac-label">{label}</span>
-    <div className="ac-chips">{Object.entries(options).map(([k, v]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{v}</button>)}</div>
+    <div className="ac-chips">{Object.entries(options).map(([k, v]) => <button key={k} type="button" aria-pressed={value === k} disabled={off.includes(k)} title={off.includes(k) ? "Longer than these clips" : undefined} onClick={() => onChange(k)}>{v}</button>)}</div>
   </div>;
 }
 
+// The lengths too long for this footage (a clip is never repeated to fill one). Unknown durations don't limit anything.
+const tooLong = (clips: Thumb[]) => { const total = clips.reduce((t, c) => t + (c.duration ?? Infinity), 0); return AUTOCUT.lengths.filter(n => n > total).map(String); };
+
 export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (title: string) => void }) {
-  const [mode, setMode] = useState("montage"), [length, setLength] = useState("30"), [pace, setPace] = useState("balanced"), [transition, setTransition] = useState("cut");
+  const fits = AUTOCUT.lengths.map(String).filter(n => !tooLong(clips).includes(n));
+  const [mode, setMode] = useState("montage"), [chosen, setLength] = useState(fits.includes("30") ? "30" : fits.at(-1) ?? "15"), [pace, setPace] = useState("balanced"), [transition, setTransition] = useState("cut");
   const [left, setLeft] = useState<string[]>([]), [pick, setPick] = useState(0);
   const [result, setResult] = useState<{ key: string; plans?: Plan[]; error?: string } | null>(null);
   const [order, setOrder] = useState<{ key: string; pick: number; shots: Shot[] } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const ids = clips.map(c => c.id).filter(id => !left.includes(id));
-  const key = [mode, length, pace, ids.join(",")].join("|");
+  // The chosen length, or the longest that fits once clips are left out.
+  const off = tooLong(clips.filter(c => ids.includes(c.id)));
+  const length = off.includes(chosen) ? AUTOCUT.lengths.map(String).filter(n => !off.includes(n)).at(-1) ?? "15" : chosen;
+  const key =[mode, length, pace, ids.join(",")].join("|");
   useEffect(() => {
     let live = true;
     const q = new URLSearchParams({ clips: ids.join(","), mode, length, pace });
@@ -37,6 +45,8 @@ export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (titl
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- key covers ids, mode, length and pace
   const loading = result?.key !== key, plans = loading ? null : result?.plans ?? null;
   const shots = order && order.key === key && order.pick === pick ? order.shots : plans?.[pick]?.shots ?? [];
+  // Not enough footage left to fill the length (a clip is never repeated): say so rather than fail on Make.
+  const short = !!plans?.[pick] && Math.abs(plans[pick].duration - Number(length)) > 0.5;
   const thumb = (id: string) => clips.find(c => c.id === id);
   const move = (i: number, d: number) => { const next = [...shots]; [next[i], next[i + d]] = [next[i + d], next[i]]; setOrder({ key, pick, shots: next }); };
   const make = async () => {
@@ -51,9 +61,9 @@ export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (titl
   };
   return <div className="ac">
     <h2><Scissors size={20} aria-hidden /> AutoCut</h2>
-    <p className="muted">{ids.length} clips → one {length}s vertical montage.</p>
+    <p className="muted">{ids.length === 1 ? "1 clip → a tighter " + length + "s version." : ids.length + " clips → one " + length + "s vertical montage."}</p>
     <Chips label="Style" options={MODES} value={mode} onChange={setMode} />
-    <Chips label="Length" options={Object.fromEntries(AUTOCUT.lengths.map(n => [String(n), n + "s"]))} value={length} onChange={setLength} />
+    <Chips label="Length" options={Object.fromEntries(AUTOCUT.lengths.map(n => [String(n), n + "s"]))} value={length} onChange={setLength} off={off} />
     <Chips label="Pace" options={PACES} value={pace} onChange={setPace} />
     <Chips label="Cuts" options={TRANSITIONS} value={transition} onChange={setTransition} />
     {plans && <div className="ac-row" role="radiogroup" aria-label="Plan"><span className="ac-label">Plan</span>
@@ -73,7 +83,8 @@ export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (titl
         </figure>; })}
     </div>
     {left.length > 0 && <button type="button" className="text-button" onClick={() => { setLeft([]); setOrder(null); }}>Put back {left.length} left-out clip{left.length === 1 ? "" : "s"}</button>}
+    {short && <p className="form-error" role="alert">This can&apos;t be cut to {length}s. Try another length or more clips.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="modal-actions"><button data-enter type="button" className="primary" disabled={busy || loading || !shots.length} onClick={() => void make()}>{busy ? <Loader2 size={15} className="spin" /> : <Scissors size={15} />}Make montage</button></div>
+    <div className="modal-actions"><button data-enter type="button" className="primary" disabled={busy || loading || !shots.length || short}onClick={() => void make()}>{busy ? <Loader2 size={15} className="spin" /> : <Scissors size={15} />}Make montage</button></div>
   </div>;
 }

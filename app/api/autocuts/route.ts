@@ -35,7 +35,7 @@ export async function GET(request:Request){
  const opts=options.safeParse({mode:q.get("mode")??"montage",length:Number(q.get("length")??15),pace:q.get("pace")??"balanced"});
  if(!opts.success)return Response.json({error:"Choose a mode, length and pace."},{status:400});
  const clips=await usableClips(db,user.userId,ids);
- if(clips.length<AUTOCUT.minClips)return Response.json({error:"Pick at least "+AUTOCUT.minClips+" clips that still have their original video."},{status:400});
+ if(clips.length<AUTOCUT.minClips)return Response.json({error:"These clips no longer have their original video, so AutoCut can't use them."},{status:400});
  const plans=[0,1].map(v=>planAutocut(clips,opts.data,v));
  return Response.json({plans,clips:clips.map(c=>({id:c.id,streamer:c.streamer}))},{headers});
 }
