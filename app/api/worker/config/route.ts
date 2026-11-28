@@ -36,8 +36,8 @@ export async function GET(request:Request){
    // Failed clips asked to be made again in the last hour (Being made → Try again); the worker acts on each once.
    db.prepare("SELECT clip_id FROM clip_retries WHERE owner=? AND requested_at>? ORDER BY requested_at LIMIT 50").bind(owner,new Date(Date.now()-3600_000).toISOString()).all<{clip_id:string}>(),
    // The next AutoCut montage (lib/autocut.mjs), with the streamer of each clip in it. "making" is listed too, so a
-   // worker that restarted mid-way picks it up again.
-   db.prepare("SELECT a.id,a.options,a.plan,(SELECT json_group_object(c.id,c.streamer_id) FROM clips c WHERE c.owner=a.owner AND c.id IN (SELECT json_extract(value,'$.clip') FROM json_each(a.plan,'$.shots'))) AS streamers FROM autocuts a INDEXED BY autocuts_owner_state WHERE a.owner=? AND a.state IN ('queued','making') ORDER BY a.created_at LIMIT 1").bind(owner).all<{id:string;options:string;plan:string;streamers:string|null}>(),
+   // worker that restarted mid-way picks it up again, until the clip it becomes (same id) has arrived.
+   db.prepare("SELECT a.id,a.options,a.plan,(SELECT json_group_object(c.id,c.streamer_id) FROM clips c WHERE c.owner=a.owner AND c.id IN (SELECT json_extract(value,'$.clip') FROM json_each(a.plan,'$.shots'))) AS streamers FROM autocuts a INDEXED BY autocuts_owner_state WHERE a.owner=? AND a.state IN ('queued','making') AND NOT EXISTS (SELECT 1 FROM clips m WHERE m.id=a.id) ORDER BY a.created_at LIMIT 1").bind(owner).all<{id:string;options:string;plan:string;streamers:string|null}>(),
   ]);
   // A workspace whose trial or plan has ended reads as paused (nothing recorded or made, what's queued kept) until a
   // plan is chosen. Only with billing on, and a failed check runs as usual (lib/billing.ts).

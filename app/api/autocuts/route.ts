@@ -28,7 +28,8 @@ export async function GET(request:Request){
  const user=await currentUser();if(!user)return Response.json({error:"Sign in to use AutoCut."},{status:401});
  const db=database(),q=new URL(request.url).searchParams,ids=(q.get("clips")??"").split(",").filter(id=>/^[0-9a-f-]{36}$/i.test(id)).slice(0,AUTOCUT.maxClips);
  if(!q.has("clips")){
-  const {results}=await db.prepare("SELECT id,title,state,clip_id,error,created_at FROM autocuts INDEXED BY autocuts_owner_state WHERE owner=? ORDER BY created_at DESC LIMIT 20").bind(user.userId).all();
+  // A montage's clip has the montage's id, so one whose clip has arrived is ready even if the worker's report was lost.
+  const {results}=await db.prepare("SELECT a.id,a.title,CASE WHEN m.id IS NOT NULL THEN 'done' WHEN a.state='done' THEN 'making' ELSE a.state END AS state,m.id AS clip_id,a.error,a.created_at FROM autocuts a LEFT JOIN clips m ON m.id=a.id AND m.owner=a.owner WHERE a.owner=? ORDER BY a.created_at DESC LIMIT 20").bind(user.userId).all();
   return Response.json({autocuts:results},{headers});
  }
  const opts=options.safeParse({mode:q.get("mode")??"montage",length:Number(q.get("length")??15),pace:q.get("pace")??"balanced"});
@@ -48,7 +49,7 @@ export async function POST(request:Request){
  const why=validPlan(plan,o.length,clips.map(c=>c.id));
  if(why)return Response.json({error:why},{status:400});
  // One at a time per workspace: the worker PC makes them in turn, after live clips.
- const busy=await db.prepare("SELECT 1 FROM autocuts INDEXED BY autocuts_owner_state WHERE owner=? AND state IN ('queued','making') LIMIT 1").bind(owner).first();
+ const busy=await db.prepare("SELECT 1 FROM autocuts a INDEXED BY autocuts_owner_state WHERE a.owner=? AND a.state IN ('queued','making') AND NOT EXISTS (SELECT 1 FROM clips m WHERE m.id=a.id) LIMIT 1").bind(owner).first();
  if(busy)return Response.json({error:"A montage is already being made. Try again when it's ready."},{status:409});
  const names=[...new Set(clips.map(c=>c.streamer).filter(Boolean))];
  const title=parsed.data.title||(names.length===1?names[0]+" · ":"")+"AutoCut "+o.length+"s";

@@ -83,7 +83,8 @@ export function coverageRoom(countToday, dailyLimit, share = COVERAGE_SHARE) {
  * turn with everything else and kept the resumed chat-spike clips waiting until the next restart.
  */
 export function jobRank(job) {
-  if (job.kind === "highlight") return 4;
+  // An AutoCut montage's building step (cutting and joining its shots) is long and never urgent too.
+  if (job.kind === "highlight" || job.kind === "autocut") return 4;
   const coverage = !job.kind && job.reason === "audio";
   return (coverage ? 2 : 0) + (job.resumed ? 1 : 0);
 }
@@ -114,7 +115,8 @@ export function crowdMoments(list, { seen, starts, earliestMs, nowMs }) {
 // keep arrival order.
 // manual: a moment picked by hand in a recording (often "Clip this and edit", with someone waiting for it).
 // event: a big gift, bits or raid (eventTrigger), a moment viewers paid for.
-const chosen = job => job.reason === "command" || job.reason === "viewer" || job.reason === "crowd" || job.reason === "manual" || job.reason === "event";
+// autocut: the clip an AutoCut montage becomes, once its shots are joined (someone pressed Make montage).
+const chosen = job => job.reason === "command" || job.reason === "viewer" || job.reason === "crowd" || job.reason === "manual" || job.reason === "event" || job.reason === "autocut";
 const pull = job => chosen(job) ? 100 : (Number.isFinite(job.strength) ? job.strength : 0);
 export function pickJob(ready) {
   let best = null;

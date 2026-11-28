@@ -13,6 +13,7 @@ import { PROBE_TIMEOUT_MS, lift, probeLive, processWindow, streamlink } from "./
 import { checkHealth, codeStamp } from "./health.mjs";
 import { normalizeEdit } from "./edit.mjs";
 import { makeHighlightVideo } from "./highlights-video.mjs";
+import { makeMontage, ownerStreamer } from "./autocut.mjs";
 import { renderClip, videoInfo } from "./render.mjs";
 import { backgroundStart, chooseBackground, localBackground } from "./backgrounds.mjs";
 import { Recorder } from "./recorder.mjs";
@@ -56,7 +57,7 @@ const bufferSeconds = seconds(env.BUFFER_SECONDS, 240) / 1000;
 const liveCheckMs = seconds(env.LIVE_CHECK_SECONDS, 120), probeConcurrency = 3, probesPerCycle = 15;
 const postRollMs = 20_000;
 // Why a clip was cut; the code is sent to the dashboard with the clip.
-const reasonLabel = { command: "!clip in chat", event: "gift, sub or raid", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip" };
+const reasonLabel = { command: "!clip in chat", event: "gift, sub or raid", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip", autocut: "AutoCut montage" };
 // How often a live Twitch channel is asked for the clips viewers just made (each becomes a trigger, see crowdMoments in
 // triggers.mjs). 0 turns it off. Needs the worker's Twitch app (the same one viewers' clips use).
 const crowdEveryMs = Math.max(0, Number(env.CROWD_CHECK_SECONDS ?? 30) || 0) * 1000;
@@ -405,6 +406,7 @@ async function lane() {
     if (job.kind === "render") await rerender(job);
     else if (job.kind === "translate") await translateJob(job);
     else if (job.kind === "highlight") await highlightJob(job);
+    else if (job.kind === "autocut") await autocutJob(job);
     else await clipJob(job);
   }
 }
@@ -1036,6 +1038,8 @@ function settleRequest(tracker, made, why) {
   tracker.left--;
   if (made) tracker.made++; else if (why) tracker.errors.push(why);
   if (tracker.left > 0) return;
+  // An AutoCut montage reports to its own endpoint (autocutJob).
+  if (tracker.report) { void tracker.report(tracker.made > 0, tracker.errors[0]); return; }
   // clipId: the clip a picked moment became, so "Clip this and edit" can open the editor on it.
   void reportRequest(tracker.id, tracker.made ? { state: "done", clips: tracker.made, ...(tracker.clipId && { clipId: tracker.clipId }) } : { state: "failed", error: String(tracker.errors[0] ?? "No clip could be made").slice(0, 300) });
 }
@@ -1224,6 +1228,70 @@ async function highlightJob(job) {
   }
 }
 
+// ---- AutoCut montages ----
+// The plan's shots (lib/autocut.mjs, picked on the site) cut from each clip's unframed source and joined (autocut.mjs),
+// then made into a clip like a moment picked in a recording: exact length, reason "autocut", the streamer with the most
+// shots. The clip's id is the montage's, so a montage whose clip already exists is never made twice (the site stops
+// listing it), even when the worker restarts half-way.
+const autocutsQueued = new Set();
+function queueAutocuts(list) {
+  for (const a of list ?? []) {
+    if (autocutsQueued.has(a.id)) continue;
+    autocutsQueued.add(a.id);
+    jobs.push({ queuedAt: Date.now(), kind: "autocut", ...a });
+  }
+  if (jobs.length) void processJobs();
+}
+const reportAutocut = (id, body) => api("/api/worker/autocuts/" + id, { method: "POST", body: JSON.stringify(body) }).catch(error => console.warn("AutoCut report deferred:", error.message));
+async function autocutJob(job) {
+  const controller = new AbortController(), scratch = join(dataDir, "autocuts", job.id), untrack = track(job, controller);
+  const local = store.get(job.id);
+  try {
+    // Already joined and handed on (a resumed clip job is making it): nothing to do here.
+    if (local && local.state !== "failed") return;
+    if (local) { await reportAutocut(job.id, { state: "failed", error: "The montage clip couldn't be made." }); return; }
+    await reportAutocut(job.id, { state: "making" });
+    await rm(scratch, { recursive: true, force: true });
+    await mkdir(scratch, { recursive: true });
+    // Each clip's unframed source: this PC's copy, else the one the dashboard stored. A clip deleted meanwhile is left out.
+    const sources = new Map();
+    for (const clip of new Set(job.shots.map(s => s.clip))) {
+      const row = store.get(clip), mine = row && join(dirname(row.path), "source.mp4");
+      if (mine && await access(mine).then(() => true, () => false)) { sources.set(clip, mine); continue; }
+      const response = await api("/api/worker/clips/" + clip + "/source", { timeout: 180_000 });
+      if (!response.ok) { console.warn("AutoCut " + job.id.slice(0, 8) + ": leaving out clip " + clip + " (source HTTP " + response.status + ")"); continue; }
+      const file = join(scratch, "source-" + sources.size + ".mp4");
+      await writeFile(file, Buffer.from(await response.arrayBuffer()));
+      sources.set(clip, file);
+    }
+    const kept = job.shots.filter(s => sources.has(s.clip));
+    if (!kept.length) throw new Error("its clips are gone");
+    const streamerId = ownerStreamer(kept, job.streamers);
+    const streamer = config.streamers.find(s => s.id === streamerId) ?? (streamerId ? { id: streamerId, url: "removed streamer" } : null);
+    if (!streamer) throw new Error("its clips' channel is gone");
+    const dir = join(dataDir, "clips", streamer.id, job.id), raw = join(dir, "window.m2t");
+    await mkdir(dir, { recursive: true });
+    const { duration } = await makeMontage(kept.map(s => ({ source: sources.get(s.clip), start: s.start, end: s.end })), raw, { dir: scratch, signal: controller.signal, fade: job.options?.transition === "fade" });
+    const length = Math.round(duration);
+    if (length < 15) { await rm(dir, { recursive: true, force: true }); throw new Error("some of its clips are gone, leaving only " + length + "s"); }
+    const settings = config;
+    store.add(job.id, streamer.id, join(dir, "clip.mp4"), length, textOf(settings, streamer.id).subtitles, "autocut");
+    const tracker = { id: job.id, left: 1, made: 0, errors: [], report: (made, why) => reportAutocut(job.id, made ? { state: "done", clipId: job.id } : { state: "failed", error: String(why ?? "The montage clip couldn't be made.").slice(0, 300) }) };
+    jobs.push({ queuedAt: Date.now(), id: job.id, dir, raw, streamer, settings: { ...settings, duration: length }, style: streamer.style ?? settings.style ?? null, reason: "autocut",
+      fromRecording: true, exact: true, tracker, chat: Array(length + 10).fill(0), focusFrom: 0, focusTo: duration });
+    console.log("Joined AutoCut montage", job.id.slice(0, 8), "from", kept.length, "shots (" + length + "s); making its clip");
+    void processJobs();
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      problem("Couldn't make AutoCut montage " + job.id.slice(0, 8) + ": " + error.message);
+      await reportAutocut(job.id, { state: "failed", error: String(error.message).slice(0, 300) });
+    } else autocutsQueued.delete(job.id);
+  } finally {
+    untrack();
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
 // ---- Clips in another language ----
 // An account set to post in Spanish, Portuguese or French gets its own version of each clip: the subtitles (sentence
 // by sentence, timed over the original speech), the hook and the post caption translated by the local AI model, then
@@ -1365,10 +1433,12 @@ async function resumeInterrupted() {
   for (const row of store.interrupted(new Date(Date.now() - 86_400_000).toISOString())) {
     const dir = dirname(row.path), raw = join(dir, "window.m2t"), streamer = config.streamers.find(s => s.id === row.streamer);
     if (!streamer || !await access(raw).then(() => true, () => false)) continue;
-    const exact = row.reason === "viewer" || row.reason === "manual";
+    const exact = row.reason === "viewer" || row.reason === "manual" || row.reason === "autocut";
     store.resume(row.id);
-    jobs.push({ queuedAt: Date.now(), id: row.id, dir, raw, streamer, settings: config, style: streamer.style ?? config.style ?? null, reason: row.reason ?? "audio",
-      exact, fromRecording: ["best", "manual"].includes(row.reason), focusFrom: 0, focusTo: Infinity, chat: [], chatLines: [], resumed: true });
+    // An AutoCut montage keeps its own length (stored with the clip); its id is the montage's, so the site sees it made.
+    const settings = row.reason === "autocut" && row.duration ? { ...config, duration: row.duration } : config;
+    jobs.push({ queuedAt: Date.now(), id: row.id, dir, raw, streamer, settings, style: streamer.style ?? config.style ?? null, reason: row.reason ?? "audio",
+      exact, fromRecording: ["best", "manual", "autocut"].includes(row.reason), focusFrom: 0, focusTo: Infinity, chat: [], chatLines: [], resumed: true });
     count++;
   }
   if (count) { console.log("Resuming", count, "clip(s) interrupted by the last stop"); void processJobs(); }
@@ -1427,6 +1497,7 @@ async function tick() {
   queueRenders(config?.renders);
   queueTranslations(config?.translations);
   queueHighlights(config?.highlights);
+  queueAutocuts(config?.autocuts);
   if (config) await takeRequests(config.clipRequests);
   if (config) takeRetries(config.retries);
   // Stop disallowed recordings before the (slow) live checks rather than after them.
