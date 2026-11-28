@@ -57,7 +57,7 @@ test("captions move to their place in the cut clip; the hook and progress bar us
   assert.match(ass, /Dialogue: 0,0:00:03\.50,[^\n]*THREE/);
   assert.match(ass, /Dialogue: 1,0:00:00\.00,0:00:16\.50,Hook/);
   const graph = filterGraph(e, { width: 1280, height: 720 }, "c.ass", { tl, audio: { source: true } });
-  assert.match(graph, /\[0:v\]fps=30,select='not\(between\(t,3\.25,5\.75\)\)',setpts=N\/30\/TB,/);
+  assert.match(graph, /\[0:v\]scale=1280:720,fps=30,select='not\(between\(t,3\.25,5\.75\)\)',setpts=N\/30\/TB,/);
   assert.match(graph, /\[0:a\]aselect='not\(between\(t,3\.25,5\.75\)\)',asetpts=N\/SR\/TB,aresample=48000\[aout\]/);
   assert.match(graph, /t\/16\.5'/, "the progress bar fills over the cut length");
   assert.doesNotMatch(filterGraph(e, { width: 1280, height: 720 }, null, { tl, audio: { source: false } }), /aselect/, "a silent source has no sound to cut");

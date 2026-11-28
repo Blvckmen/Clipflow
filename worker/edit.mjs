@@ -674,7 +674,10 @@ export function filterGraph(edit, { width, height }, subtitles, { background = f
   // Jump cuts drop the frames (and sound) inside each cut and close up the gaps; at a steady 30 fps first, so frame
   // numbers are times. Then phone mode cuts the phone picture out of the stream.
   const gone = tl.cuts.length ? tl.cuts.map(([a, b]) => `between(t,${fmt(a)},${fmt(b)})`).join("+") : "";
-  const src = "[0:v]" + (gone ? `fps=30,select='not(${gone})',setpts=N/30/TB,` : "") + (frame.mode === "phone" ? `crop=${cut.w}:${cut.h}:${cut.x}:${cut.y},` : "") + (look ? look + "," : "");
+  // Every frame at the size the source started at (width x height, as probed) before anything is cut out by pixel: a
+  // stream whose resolution drops mid-way (TikTok does, 960x1920 to 360x654) otherwise makes ffmpeg rebuild the graph
+  // and fail on a facecam or phone crop measured at the first size (clip 7422a388, 28 Nov).
+  const src = "[0:v]" + `scale=${width}:${height},` + (gone ? `fps=30,select='not(${gone})',setpts=N/30/TB,` : "") + (frame.mode === "phone" ? `crop=${cut.w}:${cut.h}:${cut.x}:${cut.y},` : "") + (look ? look + "," : "");
   const parts = [];
   if (split) {
     // The stream scaled to cover its part and cut to it; the background covering the rest; stacked in the chosen

@@ -99,10 +99,10 @@ test("needsSubtitles only when there is caption text or a hook", () => {
 
 test("filterGraph frames, adjusts colour, burns subtitles and draws the progress bar", () => {
   const blur = filterGraph(edit(), { width: 1920, height: 1080 }, "clip.ass");
-  assert.match(blur, /^\[0:v\]split\[a\]\[b\];\[a\]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,.*boxblur/);
+  assert.match(blur, /^\[0:v\]scale=1920:1080,split\[a\]\[b\];\[a\]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,.*boxblur/);
   assert.match(blur, /\[b\]scale=720:406\[fg\];\[bg\]\[fg\]overlay=0:437\[v0\];\[v0\]subtitles=clip\.ass\[v1\];\[v1\]format=yuv420p,setsar=1\[vout\]$/);
   const crop = filterGraph(edit({ frame: { mode: "crop", zoom: 1, x: 0, y: 0 }, look: { brightness: 1.2, contrast: 1.1, saturation: 1 }, progress: { on: true, color: "#ff0000" } }), { width: 1920, height: 1080 }, null);
-  assert.match(crop, /^color=c=black:s=720x1280:r=30\[bg\];\[0:v\]lutyuv=y=clip\(16\+\(val-16\)\*1\.2\\,0\\,255\),eq=contrast=1\.1:saturation=1,scale=2276:1280\[fg\]/);
+  assert.match(crop, /^color=c=black:s=720x1280:r=30\[bg\];\[0:v\]scale=1920:1080,lutyuv=y=clip\(16\+\(val-16\)\*1\.2\\,0\\,255\),eq=contrast=1\.1:saturation=1,scale=2276:1280\[fg\]/);
   assert.doesNotMatch(crop, /colorchannelmixer/, "the slow per-pixel mixer is not used");
   assert.match(crop, /color=c=0xff0000:s=720x10:r=30\[bar\];\[v0\]\[bar\]overlay=x='-w\+w\*t\/29':y=main_h-10:eval=frame:shortest=1\[v2\];\[v2\]format=yuv420p/);
   assert.doesNotMatch(crop, /subtitles/);
@@ -115,7 +115,7 @@ test("split screen: the stream covers the top half and a background video the bo
   const edit = { ...defaultStyle({ framing: "split" }), trim: { start: 0, end: 10 }, hook: { text: "", seconds: 3, color: "#111111", bg: "#ffffff" } };
   assert.equal(edit.captions.y, 0.5, "captions sit on the seam");
   const graph = filterGraph(edit, { width: 1920, height: 1080 }, null, { background: true });
-  assert.match(graph, /\[0:v\]scale=1138:640,crop=720:640:209:0,setsar=1\[st\]/);
+  assert.match(graph, /\[0:v\]scale=1920:1080,scale=1138:640,crop=720:640:209:0,setsar=1\[st\]/);
   assert.match(graph, /\[1:v\]scale=720:640:force_original_aspect_ratio=increase,crop=720:640,fps=30,setsar=1\[bk\]/);
   assert.match(graph, /\[st\]\[bk\]vstack=inputs=2:shortest=1\[v0\]/);
   assert.doesNotMatch(graph, /drawbox|\[aout\]/, "no divider, no background sound by default");
@@ -168,7 +168,7 @@ test("facecam layouts: the webcam across the top or in a corner, cut from the sa
   assert.ok(top.sx >= 0 && top.sy >= 0.33 * 720 - 1 && top.sx + top.sw <= 0.26 * 1280 + 2, "from inside the box");
   const edit = { ...style, frame: { ...cam, split: { ...cam.split, divider: "#ffffff" } }, trim: { start: 0, end: 8 }, hook: { text: "", seconds: 3, color: "#111111", bg: "#ffffff" } };
   const g = filterGraph(edit, { width: 1280, height: 720 }, null);
-  assert.match(g, /\[0:v\]split\[g\]\[c\]/);
+  assert.match(g, /\[0:v\]scale=1280:720,split\[g\]\[c\]/);
   assert.match(g, /\[g\]scale=\d+:\d+,crop=720:832:/);
   assert.match(g, /\[c\]crop=\d+:\d+:\d+:\d+,scale=720:448,setsar=1\[cam\]/);
   assert.match(g, /\[cam\]\[game\]vstack=inputs=2,drawbox=x=0:y=445/);
@@ -243,7 +243,7 @@ test("phone mode: the upright phone picture is cut out of the landscape stream a
   assert.ok(l.w >= 720 && l.h >= 1280 && (l.w === 720 || l.h === 1280), "covers the frame");
   const edit = { ...normalizeStyle({ frame: { mode: "phone", content } }), trim: { start: 0, end: 8 }, hook: { text: "", seconds: 3, color: "#111111", bg: "#ffffff" } };
   const g = filterGraph(edit, { width: 1920, height: 1080 }, null);
-  assert.match(g, /^color=c=black:s=720x1280:r=30\[bg\];\[0:v\]crop=768:1080:576:0,scale=\d+:\d+\[fg\]/);
+  assert.match(g, /^color=c=black:s=720x1280:r=30\[bg\];\[0:v\]scale=1920:1080,crop=768:1080:576:0,scale=\d+:\d+\[fg\]/);
   // In a square clip it is cut to fill the square.
   const square = filterGraph({ ...edit, frame: { ...edit.frame, aspect: "1:1" } }, { width: 1920, height: 1080 }, null);
   assert.match(square, /s=960x960/);
