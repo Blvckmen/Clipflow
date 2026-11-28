@@ -34,6 +34,30 @@ export function chatMessage(line) {
   return { text, name, color: /^#[0-9a-f]{6}$/i.test(tags.color ?? "") ? tags.color.toLowerCase() : null };
 }
 
+// ---- Stream events: subs, gifted subs, bits and raids ----
+// Twitch sends them in the same chat connection: USERNOTICE lines (with twitch.tv/commands) and the bits tag on a
+// cheer. `amount`: subs gifted, bits cheered, or raiders. A gift to the whole community (submysterygift) arrives with
+// one subgift line per sub, each carrying its community-gift id: those are counted in the mystery gift, not again.
+// Single subs and resubs are kept (amount 1) for the AI's context but are never enough on their own to clip.
+const tagsOf = line => line.startsWith("@") ? Object.fromEntries(line.slice(1, line.indexOf(" ")).split(";").map(kv => { const i = kv.indexOf("="); return [kv.slice(0, i), kv.slice(i + 1).replace(/\\s/g, " ")]; })) : {};
+/** @returns {{ kind: "gift" | "bits" | "raid" | "sub", amount: number, by: string } | null} */
+export function streamEvent(line) {
+  const tags = tagsOf(line), by = (tags["display-name"] || tags.login || "").slice(0, 25);
+  if (line.includes(" PRIVMSG #")) { const bits = Number(tags.bits); return Number.isInteger(bits) && bits > 0 ? { kind: "bits", amount: bits, by } : null; }
+  if (!line.includes(" USERNOTICE #")) return null;
+  const id = tags["msg-id"], n = key => Math.max(1, Math.min(100_000, Number(tags[key]) || 1));
+  if (id === "submysterygift") return { kind: "gift", amount: n("msg-param-mass-gift-count"), by };
+  if (id === "subgift") return tags["msg-param-community-gift-id"] ? null : { kind: "gift", amount: 1, by };
+  if (id === "raid") return { kind: "raid", amount: n("msg-param-viewerCount"), by: (tags["msg-param-displayName"] || by).slice(0, 25) };
+  if (id === "sub" || id === "resub" || id === "giftpaidupgrade" || id === "primepaidupgrade") return { kind: "sub", amount: 1, by };
+  return null;
+}
+// How an event reads in logs and for the AI writer: "10 gifted subs from Kai", "5,000 bits from Kai", "a raid of 80".
+export function eventText(e) {
+  const n = e.amount.toLocaleString("en-US"), from = e.by ? " from " + e.by : "";
+  return e.kind === "gift" ? (e.amount === 1 ? "a gifted sub" : n + " gifted subs") + from : e.kind === "bits" ? n + " bits" + from : e.kind === "raid" ? "a raid of " + n + " viewers" + from : "a new sub" + from;
+}
+
 export function openChat(url) {
   const login = twitchLogin(url);
   return login ? new TwitchChat(login) : null;
@@ -45,6 +69,7 @@ export class TwitchChat {
     this.times = [];        // epoch ms of each chat message
     this.lines = [];        // { t, text, name, color } of recent messages: for the AI writer, and shown on clips
     this.commands = [];     // { t, by, mod } of recent "!clip" commands
+    this.events = [];       // { t, kind, amount, by } of recent subs, gifts, bits and raids (streamEvent)
     this.since = Date.now(); // start of continuous observation, reset after a reconnect gap
     this.closed = false;
     this.attempt = 0;
@@ -56,7 +81,8 @@ export class TwitchChat {
     const ws = this.ws = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
     ws.addEventListener("open", () => {
       // justinfanNNNN is Twitch's anonymous, read-only login.
-      ws.send("CAP REQ :twitch.tv/tags"); ws.send("PASS SCHMOOPIIE"); ws.send("NICK justinfan" + Math.floor(10_000 + Math.random() * 80_000)); ws.send("JOIN #" + this.login);
+      // twitch.tv/commands adds USERNOTICE (subs, gifts, raids) to what an anonymous login receives.
+      ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands"); ws.send("PASS SCHMOOPIIE"); ws.send("NICK justinfan" + Math.floor(10_000 + Math.random() * 80_000)); ws.send("JOIN #" + this.login);
       this.attempt = 0;
     });
     ws.addEventListener("message", event => {
@@ -70,7 +96,10 @@ export class TwitchChat {
           const command = clipCommand(line);
           if (command) this.commands.push({ t: now, ...command });
         }
+        // A cheer is a chat message too (counted above); subs, gifts and raids come as USERNOTICE.
+        if (line.includes(" PRIVMSG #") || line.includes(" USERNOTICE #")) { const e = streamEvent(line); if (e) this.events.push({ t: now, ...e }); }
       }
+      if (this.events.length && this.events[0].t < now - KEEP_MS) this.events = this.events.filter(e => e.t >= now - KEEP_MS).slice(-500);
       if (this.times.length && this.times[0] < now - KEEP_MS) this.times = this.times.filter(t => t >= now - KEEP_MS);
       if (this.commands.length > 200) this.commands = this.commands.slice(-200);
       if (this.lines.length > 3000 || (this.lines.length && this.lines[0].t < now - KEEP_MS)) this.lines = this.lines.filter(l => l.t >= now - KEEP_MS).slice(-3000);

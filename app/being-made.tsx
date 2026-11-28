@@ -9,7 +9,7 @@ export type ClipProgress = { id: string; streamer: string; reason: string | null
 export const clipsOf = (device: unknown): ClipProgress[] => { const list = (device as { clips?: unknown } | null | undefined)?.clips; return Array.isArray(list) ? list as ClipProgress[] : []; };
 
 const STEPS =[["transcribing", "Transcribing"], ["choosing", "Choosing the moment"], ["rendering", "Rendering"], ["uploading", "Uploading"]] as const;
-const REASONS: Record<string, string> = { command: "!clip in chat", chat: "Chat spike", crowd: "Viewers clipping", audio: "Loud moment", best: "Best of a recording", manual: "Picked by hand", viewer: "Viewer's Twitch clip" };
+const REASONS: Record<string, string> = { command: "!clip in chat", chat: "Chat spike", crowd: "Viewers clipping", audio: "Loud moment", best: "Best of a recording", manual: "Picked by hand", viewer: "Viewer's Twitch clip", event: "Gift, bits or raid" };
 const ago = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000)); return m < 1 ? "just now" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; };
 
 // Clips → Library: what the PC is working on, so a clip that hasn't arrived yet isn't a mystery. Hidden when it's idle.

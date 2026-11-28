@@ -6,8 +6,40 @@
 
 export const MERGE_MS = 20_000;
 
-// Which trigger names a merged clip: "!clip", then a viewer's live Twitch clip, then a chat spike.
-const NAMES = { command: 2, crowd: 1 };
+// Which trigger names a merged clip: "!clip", then a gift, sub or raid, then a viewer's live Twitch clip, then a chat spike.
+const NAMES = { command: 3, event: 2, crowd: 1 };
+
+// ---- Gifts, bits and raids (Twitch chat's stream events, chat.mjs streamEvent) ----
+// What's big enough to clip on its own: subs gifted, bits cheered and raiders, added up over EVENT_SUM_MS (a gift
+// train or a run of cheers is one moment). Single subs never are. The moment is EVENT_REACTION_MS after the event, so
+// the clip holds the alert and the streamer's reaction rather than the seconds before.
+export const EVENT_MIN = { gift: 5, bits: 1000, raid: 20 }, EVENT_SUM_MS = 30_000, EVENT_REACTION_MS = 8_000;
+/**
+ * The biggest gift, bits or raid moment among `events` ({ t, kind, amount, by }) after `sinceMs` that reaches `min`,
+ * as { atMs, lastMs, kind, amount, by } (by: who gave the most of it), or null. lastMs: the newest event counted, to
+ * pass as the next sinceMs so the same events don't trigger twice (an earlier, smaller one found again later merges
+ * into or falls inside the clip already queued: enqueueTrigger).
+ */
+export function eventTrigger(events, { sinceMs = 0, min = EVENT_MIN } = {}) {
+  let best = null;
+  const fresh = (events ?? []).filter(e => e.t > sinceMs && min[e.kind] > 0);
+  for (const kind of Object.keys(min)) {
+    const list = fresh.filter(e => e.kind === kind);
+    for (let i = 0; i < list.length; i++) {
+      const group = list.filter(e => e.t >= list[i].t && e.t < list[i].t + EVENT_SUM_MS), amount = group.reduce((n, e) => n + e.amount, 0);
+      if (amount < min[kind]) continue;
+      const share = amount / min[kind];
+      if (best && share <= best.share) continue;
+      const givers = new Map();
+      for (const e of group) givers.set(e.by, (givers.get(e.by) ?? 0) + e.amount);
+      const by = [...givers].sort((a, b) => b[1] - a[1])[0][0];
+      best = { atMs: group.at(-1).t + EVENT_REACTION_MS, lastMs: group.at(-1).t, kind, amount, by, share };
+    }
+  }
+  if (!best) return null;
+  const { share: _share, ...out } = best;
+  return out;
+}
 
 /**
  * Adds a trigger ({ atMs, reason }) to `queue` unless it falls in what's already been clipped (before `coveredUntil`,
@@ -81,7 +113,8 @@ export function crowdMoments(list, { seen, starts, earliestMs, nowMs }) {
 // spiking faster than the PC can make clips) the biggest moments come out first rather than in arrival order. Ties
 // keep arrival order.
 // manual: a moment picked by hand in a recording (often "Clip this and edit", with someone waiting for it).
-const chosen = job => job.reason === "command" || job.reason === "viewer" || job.reason === "crowd" || job.reason === "manual";
+// event: a big gift, bits or raid (eventTrigger), a moment viewers paid for.
+const chosen = job => job.reason === "command" || job.reason === "viewer" || job.reason === "crowd" || job.reason === "manual" || job.reason === "event";
 const pull = job => chosen(job) ? 100 : (Number.isFinite(job.strength) ? job.strength : 0);
 export function pickJob(ready) {
   let best = null;

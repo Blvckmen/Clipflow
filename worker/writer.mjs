@@ -72,13 +72,16 @@ export function chatSample(lines, fromMs, toMs, max = 25) {
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, max).map(([text, n]) => n > 1 ? text + " (x" + n + ")" : text);
 }
 
-export function buildPrompt({ transcript, streamer, platform, title, chat }) {
+// events: what happened on stream then (big gifts, bits, raids, subs; chat.mjs eventText), each a plain line.
+const eventsLine = events => events?.length ? "On stream at that moment (from Twitch): " + events.map(e => clean(e).slice(0, 80)).join("; ").slice(0, 400) : "";
+export function buildPrompt({ transcript, streamer, platform, title, chat, events }) {
   return [
     "Write the text for a short vertical video clipped from a live stream.",
     "Streamer: " + (streamer || "unknown") + " on " + (platform || "a stream"),
     title ? "Stream title: " + clean(title).slice(0, 150) : "",
     "What was said in the clip (automatic transcript, may contain mistakes):\n" + (clean(transcript).slice(0, 1500) || "(no speech)"),
     chat?.length ? "What chat said at that moment:\n" + chat.join("\n").slice(0, 800) : "",
+    eventsLine(events),
     "Return JSON with:",
     "- hook: an on-screen title of 3 to 8 words that makes people stop scrolling: a reaction, a tease or a bold claim about the moment, like 'He did NOT expect that', 'Chat was not ready for this' or 'This speech went too hard'. Not a summary or a label. Base it only on what happens in the clip; don't invent names, numbers or events. No hashtags, no quotation marks.",
     "- caption: one or two short, casual sentences for the post that add to the hook, in the same language as the clip. The person talking may not be the streamer (a guest, a caster, a video on stream), so don't say who said what unless it's clear. No hashtags.",
@@ -136,14 +139,16 @@ const rateSchema = {
   required: ["scores"],
 };
 
-export function buildRatePrompt(texts, { streamer, title, chat }) {
+export function buildRatePrompt(texts, { streamer, title, chat, events }) {
   return [
     "These are " + texts.length + " candidate moments from the same live stream" + (streamer ? " by " + streamer : "") + ". Only one becomes a short vertical clip.",
     title ? "Stream title: " + clean(title).slice(0, 150) : "",
     chat?.length ? "What chat said around then:\n" + chat.join("\n").slice(0, 500) : "",
+    eventsLine(events),
     ...texts.map((t, i) => "Moment " + (i + 1) + " (automatic transcript, may contain mistakes):\n" + (clean(t).slice(0, 700) || "(no speech)")),
     "Score each moment from 0 to 10 for how well it works as a short clip on its own: it grabs attention in the first seconds, has a payoff (a joke landing, a reaction, a reveal, a strong opinion, a story ending), and makes sense without the rest of the stream.",
-    "Score low: filler, reading out donations or settings, silence, waiting, a sentence cut off in the middle, or talk that needs context.",
+    "Score low: filler, reading out small donations or settings in a flat voice, silence, waiting, a sentence cut off in the middle, or talk that needs context.",
+    "A big reaction to a big gift, bits or a raid (shouting, disbelief, thanking someone excitedly) is a payoff: score it high, like any strong reaction.",
     "Return JSON: {\"scores\": [one integer per moment, in order]}.",
   ].filter(Boolean).join("\n\n");
 }
@@ -261,7 +266,7 @@ export function buildSegmentPrompt(texts, { streamer, title }) {
     title ? "Stream title: " + clean(title).slice(0, 150) : "",
     ...texts.map((t, i) => "Stretch " + (i + 1) + ":\n" + (clean(t).slice(0, 900) || "(no speech)")),
     "For each stretch: a score from 0 to 10 for how well it would work as a short clip on its own (a funny moment, a story, a strong reaction or opinion, a reveal, drama; something that makes sense without the rest of the stream), and a title of 3 to 7 words saying what happens, in plain words (e.g. 'Tells the car crash story', 'Roasts chat for losing').",
-    "Score low: filler, reading donations, adjusting settings, waiting, small talk that needs context.",
+    "Score low: filler, reading out small donations in a flat voice, adjusting settings, waiting, small talk that needs context. A big reaction to a gift, bits or a raid is a strong moment.",
     "Return JSON: {\"segments\": [{\"score\": n, \"title\": \"...\"}, one per stretch, in order]}.",
   ].filter(Boolean).join("\n\n");
 }
