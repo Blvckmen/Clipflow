@@ -1,14 +1,15 @@
 "use client";
 // The clip library's selection toolbar: what can be done to every ticked clip at once.
-import { Check, CheckSquare, Send, Square, Subtitles, Trash2, Undo2, X } from "lucide-react";
+import { Check, CheckSquare, Scissors, Send, Square, Subtitles, Trash2, Undo2, X } from "lucide-react";
 
 export type BulkOp = "approve" | "reject" | "pending" | "captionsOn" | "captionsOff" | "hookOn" | "hookOff" | "textStyle" | "frame";
 
 // lookFrom: the selected clips that can be edited, to copy one's subtitle and title look to the others.
 // savedStyles: the workspace's saved text styles (worker/text-style.mjs), to apply one to the selected clips.
-export function BulkBar({ count, shown, allShown, busy, onSelectShown, onClear, onRun, onPost, onDelete, lookFrom = [], savedStyles = [] }: {
+// onAutocut: one montage from the ticked clips (app/autocut-dialog.tsx), for 2 to 20 of them.
+export function BulkBar({ count, shown, allShown, busy, onSelectShown, onClear, onRun, onPost, onDelete, onAutocut, lookFrom = [], savedStyles = [] }: {
   count: number; shown: number; allShown: boolean; busy: boolean;
-  onSelectShown: () => void; onClear: () => void; onRun: (op: BulkOp, frame?: string, from?: string, styleId?: string) => void; onPost: () => void; onDelete: () => void;
+  onSelectShown: () => void; onClear: () => void; onRun: (op: BulkOp, frame?: string, from?: string, styleId?: string) => void; onPost: () => void; onDelete: () => void; onAutocut?: () => void;
   lookFrom?: { id: string; label: string }[]; savedStyles?: { id: string; name: string }[];
 }) {
   return <div className="bulk-bar" role="toolbar" aria-label="Actions for selected clips">
@@ -19,6 +20,7 @@ export function BulkBar({ count, shown, allShown, busy, onSelectShown, onClear, 
     </div>
     <div className="bulk-actions">
       <button className="primary" disabled={busy} onClick={onPost}><Send size={14} />Post…</button>
+      {onAutocut && <button className="secondary" disabled={busy || count < 2 || count > 20} title={count < 2 ? "Tick at least 2 clips" : count > 20 ? "At most 20 clips" : "One montage from these clips"} onClick={onAutocut}><Scissors size={14} />AutoCut…</button>}
       <button className="secondary" disabled={busy} onClick={() => onRun("approve")}><Check size={14} />Accept</button>
       <button className="secondary" disabled={busy} onClick={() => onRun("reject")}><X size={14} />Reject</button>
       <button className="secondary" disabled={busy} onClick={() => onRun("pending")} title="Move back to Needs review"><Undo2 size={14} />To review</button>

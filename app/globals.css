@@ -126,6 +126,35 @@
 .word-input{width:120px!important;padding:4px 7px!important;font-size:13px!important;margin:0!important}
 @media(max-width:900px){.editor-body{grid-template-columns:1fr;overflow-y:auto}.editor-stage{border-right:0;border-bottom:1px solid var(--border)}.phone{height:min(62vh,560px)}.editor-panel{overflow:visible}.editor-controls{overflow:visible}.account-row{grid-template-columns:1fr}.editor-check{order:5;width:100%;margin:4px 0 0}}
 @media(max-width:540px){.control-grid{grid-template-columns:1fr}.presets{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px}.editor-top{padding:10px 14px}.editor-timeline,.editor-controls{padding-left:16px;padding-right:16px}}
+/* AutoCut (app/autocut-dialog.tsx, app/autocut-list.tsx): style chips, the strip of planned shots, and the montages list. */
+dialog:has(>.ac),dialog:has(>div>.ac){width:min(760px,calc(100vw - 32px))}
+.ac{display:flex;flex-direction:column;gap:12px}
+.ac h2{display:flex;align-items:center;gap:9px;margin:0}
+.ac>.muted{margin:-6px 0 4px}
+.ac-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ac-label{width:56px;color:var(--muted);font-size:13px}
+.ac-chips{display:flex;gap:6px;flex-wrap:wrap}
+.ac-chips button{border:1px solid var(--border);background:transparent;color:var(--text);border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer}
+.ac-chips button small{color:var(--muted);margin-left:4px}
+.ac-chips button[aria-pressed=true],.ac-chips button[aria-checked=true]{background:var(--lime);border-color:var(--lime);color:#0b0e12;font-weight:650}
+.ac-chips button[aria-pressed=true] small,.ac-chips button[aria-checked=true] small{color:#27331a}
+.ac-strip{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px;min-height:150px;align-items:flex-start}
+.ac-strip>p{margin:auto;display:flex;align-items:center;gap:8px}
+.ac-shot{flex:0 0 96px;width:96px;min-width:0;margin:0;display:flex;flex-direction:column;gap:5px}
+.ac-shot .thumb-media{position:relative;inset:auto;display:block;aspect-ratio:9/16;border-radius:8px;overflow:hidden;background:#0a0c0f;border:1px solid var(--border)}
+.ac-shot .thumb-media img,.ac-shot .thumb-media video{width:100%;height:100%;object-fit:cover}
+.ac-shot figcaption{display:flex;justify-content:space-between;gap:4px;font-size:12px}
+.ac-shot figcaption small{min-width:0;flex:1;text-align:right;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac-shot-tools{display:flex;justify-content:space-between}
+.ac-shot-tools .icon-button{padding:3px}
+.ac-list{padding:16px 18px;margin-bottom:18px}
+.ac-list ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ac-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px}
+.ac-list li>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ac-list h3{display:flex;align-items:center;gap:8px;margin:0}
+.ac-why{color:#f4b860}
+.ac-list .tag{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+@media(max-width:540px){.ac-label{width:100%}.ac-shot{flex-basis:84px}}
 /* Signed-out home (app/landing.tsx) and the top of Home (app/home-hero.tsx), after the ClipFlow 2.0 Phase 15 design:
    matte graphite, editorial type, restrained lime. No motion. */
 .lp{min-height:100vh;display:flex;flex-direction:column;background:radial-gradient(1200px 600px at 85% -10%,#1b2414 0,transparent 60%),var(--bg);color:var(--text)}
