@@ -130,6 +130,29 @@ export function probeResult(json) {
   if (typeof json?.error === "string" && /no playable streams/i.test(json.error)) return { status: "offline", title: null };
   return { status: "error", title: null, message: typeof json?.error === "string" ? hideQueries(json.error).slice(0, 300) : "no readable answer from streamlink" };
 }
+// TikTok can be live without handing the video to a signed-out viewer (an 18+ live, a region lock, one only signed-in
+// viewers see): streamlink then says "No playable streams", the same as offline. TikTok's room data still says whether
+// the channel is on air. Status 2 is live and 4 is offline; anything else (an API error, another status) proves nothing.
+export function tiktokRoom(json) {
+  if (json?.statusCode !== 0) return null;
+  const room = json.data?.liveRoom, title = typeof room?.title === "string" && room.title.trim() ? room.title.trim().slice(0, 200) : null;
+  return room?.status === 2 ? { live: true, title } : room?.status === 4 ? { live: false, title: null } : null;
+}
+const isTikTok = url => { try { return new URL(url).hostname.replace(/^www\./, "") === "tiktok.com"; } catch { return false; } };
+// The room-data address for a TikTok channel, or null for any other site.
+export function tiktokRoomUrl(url) {
+  if (!isTikTok(url)) return null;
+  const handle = new URL(url).pathname.split("/").find(p => p.startsWith("@"))?.slice(1).toLowerCase();
+  return handle ? "https://www.tiktok.com/api-live/user/room?aid=1988&sourceType=54&uniqueId=" + encodeURIComponent(handle) : null;
+}
+// streamlink options that send this PC's TikTok sign-in (TIKTOK_COOKIE in worker/.env, never sent to the dashboard) with
+// a TikTok channel's requests, so lives TikTok only shows to signed-in viewers can be recorded. `cookie` is the browser's
+// cookie text ("sessionid=…; tt_csrf_token=…") or just the sessionid value.
+export function cookieArgs(url, cookie) {
+  if (!cookie || !isTikTok(url)) return [];
+  const parts = String(cookie).split(";").map(p => p.trim()).filter(Boolean);
+  return (parts.length === 1 && !parts[0].includes("=") ? ["sessionid=" + parts[0]] : parts.filter(p => /^[^=\s]+=\S/.test(p))).flatMap(p => ["--http-cookie", p]);
+}
 // Armed streamers whose last live check is older than `interval`, least recently checked first.
 export function dueForProbe(c, live, { running, now, interval, limit }) {
   if (c?.control !== "running") return [];

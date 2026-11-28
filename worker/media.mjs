@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { command } from "./process.mjs";
 import { fileURLToPath } from "node:url";
-import { channelUrl, clipHash, clipTextFor, probeResult } from "./core.mjs";
+import { channelUrl, clipHash, clipTextFor, cookieArgs, probeResult, tiktokRoom, tiktokRoomUrl } from "./core.mjs";
 import { candidateWindows, chooseMoment, pickWindow, snapToSentences } from "./highlights.mjs";
 import { defaultEdit, defaultStyle, maskWord, normalizeStyle } from "./edit.mjs";
 import { encodeTimeout, findPhonePicture, renderClip, videoInfo } from "./render.mjs";
@@ -20,7 +20,7 @@ export const SOURCE_PAD=6;
 export const PROBE_TIMEOUT_MS=90_000;
 export async function probeLive(url,signal) {
   let stdout,failure=null;
-  try { ({stdout}=await run(streamlink,["--json","--http-timeout","20",channelUrl(url)],{signal,timeout:PROBE_TIMEOUT_MS,windowsHide:true,maxBuffer:1<<20})); }
+  try { ({stdout}=await run(streamlink,["--json","--http-timeout","20",...cookieArgs(url,process.env.TIKTOK_COOKIE),channelUrl(url)],{signal,timeout:PROBE_TIMEOUT_MS,windowsHide:true,maxBuffer:1<<20})); }
   catch (error) {
     stdout=error.stdout;  // streamlink exits 1 for offline channels but still prints JSON.
     failure=error.killed||error.name==="AbortError"?"streamlink took longer than "+PROBE_TIMEOUT_MS/1000+"s"
@@ -31,6 +31,15 @@ export async function probeLive(url,signal) {
   try { result=probeResult(JSON.parse(stdout||"null")); } catch { result=probeResult(null); }
   // Say why there was no answer, rather than only that there wasn't one.
   if(result.status==="error"&&!stdout&&failure)result.message=failure.slice(0,300);
+  // A TikTok live streamlink can't play is "locked", not offline, so the dashboard says why nothing records.
+  const room=result.status==="offline"&&tiktokRoomUrl(url);
+  if(room){
+    try {
+      const res=await fetch(room,{headers:{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"},signal:AbortSignal.any([AbortSignal.timeout(20_000),...(signal?[signal]:[])])});
+      const state=tiktokRoom(await res.json());
+      if(state?.live)return {status:"locked",title:state.title};
+    } catch { /* no room data: streamlink's answer stands */ }
+  }
   return result;
 }
 // Transcript words inside [from, to] of the window, shifted so 0 is `from`: [[start, end, text], ...].

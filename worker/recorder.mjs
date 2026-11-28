@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { command, lastLines, tail } from "./process.mjs";
+import { cookieArgs } from "./core.mjs";
 
 const SEGMENT = /^seg\d{6}\.m2t$/;
 const MAX_RESUMES = 3, RESUME_WINDOW_MS = 10 * 60_000;
@@ -44,7 +45,7 @@ export class Recorder {
     this.list = listName(this.leg);
     this.listed = 0;
     this.legSegments = 0;
-    const source = this.source = spawn(this.streamlink, ["--loglevel", "error", "--http-timeout", "15", "--stream-timeout", "25", "--stdout", this.url, this.quality], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const source = this.source = spawn(this.streamlink, ["--loglevel", "error", "--http-timeout", "15", "--stream-timeout", "25", ...cookieArgs(this.url, process.env.TIKTOK_COOKIE), "--stdout", this.url, this.quality], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const ffmpeg = this.ffmpeg = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
       "-f", "segment", "-segment_time", String(this.segmentSeconds), "-reset_timestamps", "1", "-segment_format", "mpegts", "-segment_start_number", String(this.nextNumber),
       "-segment_list", this.list, "-segment_list_type", "csv", "-segment_list_flags", "+live", "seg%06d.m2t"], { cwd: this.dir, stdio: ["pipe", "ignore", "pipe"], windowsHide: true });

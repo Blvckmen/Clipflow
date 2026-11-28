@@ -42,12 +42,16 @@ const typingIn=(t:EventTarget|null)=>t instanceof HTMLElement&&(/^(INPUT|TEXTARE
 type Streamer={id:string;name:string;url:string;platform:string;status:string;live_status:string|null;live_checked_at:string|null;live_title:string|null;accounts:string[];capture_mode?:string;publish_mode?:string|null;style?:unknown;clip_text?:string|null;priority?:number|null;created_at?:string;viewer_clips?:ViewerClipsOwn;daily_limit?:number|null};
 const LIVE_STALE_MS=15*60_000;
 // "limit": live, but the worker isn't recording because today's clip limit is used up (it resets at midnight UTC).
-const onAir=(status:string|null)=>status==="live"||status==="recording"||status==="limit";
+// "locked": TikTok says the channel is live but won't give this PC the video (an 18+ live, a region lock, or one only
+// signed-in viewers see).
+const onAir=(status:string|null)=>status==="live"||status==="recording"||status==="limit"||status==="locked";
 const LIMIT_HINT="Live, but today's clip limit is used up. Clipping starts again at midnight UTC, or raise the limit in Settings.";
+const LOCKED_HINT="Live, but TikTok won't share this live with Clipflow's PC (often an 18+ or signed-in-only live). Add your TikTok sign-in as TIKTOK_COOKIE in worker/.env to record it.";
+const hintOf=(status:string|null)=>status==="limit"?LIMIT_HINT:status==="locked"?LOCKED_HINT:"";
 function LiveStatus({s,now}:{s:Streamer;now:number}){
  if(!s.live_status||!s.live_checked_at||now-Date.parse(s.live_checked_at)>LIVE_STALE_MS)return <span className="muted">Not checked</span>;
- const label={live:"Live",recording:"Recording",limit:"Daily limit reached",offline:"Offline",error:"Check failed"}[s.live_status]??s.live_status;
- return <span title={(s.live_status==="limit"?LIMIT_HINT+" ":"")+"Checked "+new Date(s.live_checked_at).toLocaleTimeString()}><span className={"tag "+(s.live_status==="live"||s.live_status==="recording"?"lime":s.live_status==="error"||s.live_status==="limit"?"amber":"")}>{label}</span>{s.live_title&&onAir(s.live_status)&&<small className="muted live-title"> {s.live_title}</small>}</span>;
+ const label={live:"Live",recording:"Recording",limit:"Daily limit reached",locked:"Live · can't record",offline:"Offline",error:"Check failed"}[s.live_status]??s.live_status;
+ return <span title={(hintOf(s.live_status)?hintOf(s.live_status)+" ":"")+"Checked "+new Date(s.live_checked_at).toLocaleTimeString()}><span className={"tag "+(s.live_status==="live"||s.live_status==="recording"?"lime":s.live_status==="error"||s.live_status==="limit"||s.live_status==="locked"?"amber":"")}>{label}</span>{s.live_title&&onAir(s.live_status)&&<small className="muted live-title"> {s.live_title}</small>}</span>;
 }
 type Settings=typeof defaults;
 type Review="pending"|"approved"|"rejected";
@@ -379,7 +383,7 @@ export default function Dashboard(){
    {attention.length?<div className="attention-list">{attention.map((a,i)=><div key={a.key} className={"attention "+a.tone}><span className="attention-icon">{a.icon}</span><div><strong>{a.title}</strong><small>{a.detail}</small></div><button className={i===0?"primary":"secondary"} disabled={a.key==="control"&&busy} onClick={a.run}>{a.action}</button></div>)}</div>
    :<div className="all-clear"><Check size={22}/><div><strong>All clear</strong><small>New clips and posts show up here on their own.</small></div></div>}</section>
   <section className="panel now-panel"><div className="panel-heading"><div><h2>Live now <span className="count">{liveNow.length}</span></h2><p>{liveNow.length?"Being clipped or recorded right now":streamers.some(s=>s.status==="armed")?"None of the "+streamers.filter(s=>s.status==="armed").length+" channels you watch is live":"Turn on a channel to start clipping"}</p></div>{liveNow.length>0&&<span className="live-dot" aria-hidden/>}</div>
-   {liveNow.length?<div className="live-list">{liveNow.map(s=><div key={s.id} className="live-row"><span className="avatar">{s.name.slice(0,2).toUpperCase()}</span><div><strong>{s.name}</strong><small>{s.live_title||s.platform}</small></div>{s.live_status==="limit"?<span className="tag amber" title={LIMIT_HINT}>Daily limit reached</span>:<span className="tag lime">{s.live_status==="recording"?"Recording":"Live"}</span>}</div>)}</div>
+   {liveNow.length?<div className="live-list">{liveNow.map(s=><div key={s.id} className="live-row"><span className="avatar">{s.name.slice(0,2).toUpperCase()}</span><div><strong>{s.name}</strong><small>{s.live_title||s.platform}</small></div>{s.live_status==="limit"?<span className="tag amber" title={LIMIT_HINT}>Daily limit reached</span>:s.live_status==="locked"?<span className="tag amber" title={LOCKED_HINT}>Can&apos;t record</span>:<span className="tag lime">{s.live_status==="recording"?"Recording":"Live"}</span>}</div>)}</div>
    :<div className="all-clear quiet"><Radio size={20}/><div><small>Checked by your worker about once a minute.</small></div></div>}</section>
  </div>;
  const dayAgo=loadedAt-24*3600_000;

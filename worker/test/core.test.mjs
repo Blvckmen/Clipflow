@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Store, allowed, channelUrl, dueForProbe, limitFor, plan, probeResult, retryDelay, shownStatus, validateControl, workerTuning, queuedClip, stageAfter, clipsInProgress } from "../core.mjs";
+import { Store, allowed, channelUrl, cookieArgs, dueForProbe, limitFor, plan, probeResult, retryDelay, tiktokRoom, tiktokRoomUrl, shownStatus, validateControl, workerTuning, queuedClip, stageAfter, clipsInProgress } from "../core.mjs";
 
 test("retries from the dashboard: only well-formed ids, at most 50, and none from older dashboards", () => {
   const base = { control: "running", streamers: [], duration: 30, captions: true, dailyLimit: 5 };
@@ -115,6 +115,24 @@ test("probeResult distinguishes live, offline and failed checks", () => {
   assert.equal(probeResult({ streams: {} }).status, "error");
   assert.equal(probeResult(null).status, "error");
   assert.equal(probeResult({ streams: { best: {} }, metadata: { title: "x".repeat(500) } }).title.length, 200);
+});
+
+test("tiktokRoom reads TikTok's room data: live, offline, or no proof either way", () => {
+  assert.deepEqual(tiktokRoom({ statusCode: 0, data: { liveRoom: { status: 2, title: "late night" } } }), { live: true, title: "late night" });
+  assert.deepEqual(tiktokRoom({ statusCode: 0, data: { liveRoom: { status: 2, title: "" } } }), { live: true, title: null });
+  assert.deepEqual(tiktokRoom({ statusCode: 0, data: { liveRoom: { status: 4 } } }), { live: false, title: null });
+  for (const unsure of [null, {}, { statusCode: 10001, message: "Service Unavailable" }, { statusCode: 0, data: { liveRoom: { status: 3 } } }]) assert.equal(tiktokRoom(unsure), null, JSON.stringify(unsure));
+  assert.equal(tiktokRoomUrl("https://www.tiktok.com/@Larry.Is_1/live"), "https://www.tiktok.com/api-live/user/room?aid=1988&sourceType=54&uniqueId=larry.is_1");
+  assert.equal(tiktokRoomUrl("https://twitch.tv/larry"), null);
+});
+
+test("cookieArgs passes a TikTok sign-in to streamlink for TikTok channels only", () => {
+  assert.deepEqual(cookieArgs("https://www.tiktok.com/@larry/live", "sessionid=abc; tt_csrf_token=x=y ;  "), ["--http-cookie", "sessionid=abc", "--http-cookie", "tt_csrf_token=x=y"]);
+  assert.deepEqual(cookieArgs("https://www.tiktok.com/@larry", "abc"), ["--http-cookie", "sessionid=abc"], "a bare value is the sessionid");
+  assert.deepEqual(cookieArgs("https://twitch.tv/larry", "sessionid=abc"), []);
+  assert.deepEqual(cookieArgs("https://www.tiktok.com/@larry", ""), []);
+  assert.deepEqual(cookieArgs("https://www.tiktok.com/@larry", undefined), []);
+  assert.deepEqual(cookieArgs("not a url", "sessionid=abc"), []);
 });
 
 test("dueForProbe picks stale armed streamers, oldest first, within the limit", () => {
