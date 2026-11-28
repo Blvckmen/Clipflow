@@ -40,6 +40,7 @@
 /* Clip gallery */
 .gallery-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .gallery-filters select{font-size:13px;padding:6px 10px}
+.multi-filter{position:relative}.multi-filter>summary{list-style:none;cursor:pointer;font-size:12px;padding:7px 28px 7px 10px;min-width:142px;background:#0f141a;color:#d9e1eb;border:1px solid #344050;border-radius:6px;position:relative;white-space:nowrap}.multi-filter>summary::-webkit-details-marker{display:none}.multi-filter>summary::after{content:"";position:absolute;right:11px;top:50%;width:6px;height:6px;border-right:1.5px solid #909ba9;border-bottom:1.5px solid #909ba9;transform:translateY(-70%) rotate(45deg)}.multi-filter-menu{position:absolute;z-index:20;top:calc(100% + 4px);left:0;min-width:100%;max-height:320px;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:6px;box-shadow:0 8px 24px #0008}.multi-filter-menu label{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;font-size:13px;cursor:pointer;white-space:nowrap}.multi-filter-menu label:hover{background:#1b2129}@media(max-width:540px){.multi-filter-menu{right:0;left:auto}}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;padding:20px 23px}
 /* On a computer, bigger clip cards (fewer to a row). */
 @media(min-width:901px){.gallery{grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}}
