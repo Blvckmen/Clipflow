@@ -9,6 +9,7 @@ test("moments people chose and big chat spikes score above loud moments the work
   assert.ok(loud < spike && spike < command, [loud, spike, command].join(" < "));
   assert.ok(viralityScore({ reason: "chat", chatLift: 6, rating: 10, loudLift: 3 }) >= 90, "everything at once");
   assert.ok(viralityScore({ reason: "audio", rating: 0 }) <= 25, "a moment the AI found dull");
+  assert.ok(viralityScore({ reason: "crowd", rating: 6, chatLift: 4 }) > spike, "a moment viewers clipped live counts like one people chose");
 });
 
 test("the score stays within 1-99 and works with only the reason (older clips)", () => {
