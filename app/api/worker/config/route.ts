@@ -14,7 +14,7 @@ export async function GET(request:Request){
  try{
   const db=database(),owner=await workerOwner(request,db);
   if(!owner)return Response.json({error:"Invalid worker token."},{status:401});
-  const [s,p,r,wt,b,rec,req,tr,hl,vc,ry]=await Promise.all([
+  const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac]=await Promise.all([
    db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null}>(),
    db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings FROM preferences WHERE owner=?").bind(owner).first(),
    // Edits saved in the dashboard that still need rendering, oldest request first.
@@ -35,6 +35,9 @@ export async function GET(request:Request){
    db.prepare("SELECT clip_id,streamer_id,title,duration,views,clip_created_at,video_id,vod_offset FROM viewer_clip_candidates INDEXED BY viewer_clip_candidates_owner_state WHERE owner=? AND state='wanted' ORDER BY updated_at LIMIT 10").bind(owner).all<{clip_id:string;streamer_id:string;title:string;duration:number;views:number;clip_created_at:string;video_id:string|null;vod_offset:number|null}>(),
    // Failed clips asked to be made again in the last hour (Being made → Try again); the worker acts on each once.
    db.prepare("SELECT clip_id FROM clip_retries WHERE owner=? AND requested_at>? ORDER BY requested_at LIMIT 50").bind(owner,new Date(Date.now()-3600_000).toISOString()).all<{clip_id:string}>(),
+   // The next AutoCut montage (lib/autocut.mjs), with the streamer of each clip in it. "making" is listed too, so a
+   // worker that restarted mid-way picks it up again.
+   db.prepare("SELECT a.id,a.options,a.plan,(SELECT json_group_object(c.id,c.streamer_id) FROM clips c WHERE c.owner=a.owner AND c.id IN (SELECT json_extract(value,'$.clip') FROM json_each(a.plan,'$.shots'))) AS streamers FROM autocuts a INDEXED BY autocuts_owner_state WHERE a.owner=? AND a.state IN ('queued','making') ORDER BY a.created_at LIMIT 1").bind(owner).all<{id:string;options:string;plan:string;streamers:string|null}>(),
   ]);
   // A workspace whose trial or plan has ended reads as paused (nothing recorded or made, what's queued kept) until a
   // plan is chosen. Only with billing on, and a failed check runs as usual (lib/billing.ts).
@@ -66,6 +69,7 @@ export async function GET(request:Request){
    backgrounds:b.results.map(({content_type,...x})=>({...x,kind:content_type.startsWith("image/")?"image":"video",type:content_type})),
    // Clips to translate for accounts that post in another language (lib/languages.ts): like renders, plus the caption.
    highlights:hl.results.map(x=>({id:x.id,clips:parse(x.clips)??[]})),
+   autocuts:ac.results.map(x=>({id:x.id,options:parse(x.options)??{},shots:parse(x.plan)?.shots??[],streamers:parse(x.streamers)??{}})),
    translations:tr.results.map(x=>({id:x.clip_id,lang:x.lang,rev:x.rev,caption:x.source_caption,streamer:x.streamer,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
    renders:r.results.map(x=>({id:x.id,rev:x.edit_rev,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
   },{headers:{"Cache-Control":"private, no-store"}});

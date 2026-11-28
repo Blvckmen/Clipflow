@@ -8,7 +8,7 @@ import { stripe } from "./stripe.mjs";
 // Every table holding a workspace's rows (each has an owner column), children before parents for deleting.
 export const OWNER_TABLES = [
   "clip_versions", "clip_translations", "clip_retries", "posts", "streamer_accounts", "viewer_clip_candidates", "recording_requests", "recording_uploads",
-  "recordings", "highlights", "backgrounds", "text_styles", "clips", "accounts", "zernio_keys", "streamers", "events", "billing",
+  "recordings", "highlights", "autocuts", "backgrounds", "text_styles", "clips", "accounts", "zernio_keys", "streamers", "events", "billing",
   "pairing_codes", "worker_tokens", "auth_identities", "sessions", "preferences",
 ] as const;
 // Never in an export: secrets (sign-in tokens, encrypted keys, hashes that would let someone act as the workspace).

@@ -254,6 +254,13 @@ export const highlights=sqliteTable("highlights",{
  uploadId:text("upload_id"),uploadParts:text("upload_parts"),createdAt:text("created_at").notNull(),updatedAt:text("updated_at").notNull(),
 },t=>[index("highlights_owner_state").on(t.owner,t.state)]);
 
+// AutoCut montages (lib/autocut.mjs): a plan of shots from several clips, made into one new clip by the worker PC.
+// state: queued -> making -> done (clip_id set) or failed (error set).
+export const autocuts=sqliteTable("autocuts",{
+ id:text("id").primaryKey(),owner:text("owner").notNull(),title:text("title").notNull(),options:text("options").notNull(),plan:text("plan").notNull(),
+ state:text("state").notNull(),clipId:text("clip_id"),error:text("error"),createdAt:text("created_at").notNull(),updatedAt:text("updated_at").notNull(),
+},t=>[index("autocuts_owner_state").on(t.owner,t.state)]);
+
 // Viewers' Twitch clips found by the worker while a streamer is set to "ask me first": they wait here until the owner
 // picks them (state waiting -> wanted, then imported or failed when the worker has made them) or dismisses them.
 // clip_id is Twitch's. moment_at: when it happened in the stream, as far as known.
