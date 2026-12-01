@@ -15,8 +15,8 @@ export async function GET(request:Request){
   const db=database(),owner=await workerOwner(request,db);
   if(!owner)return Response.json({error:"Invalid worker token."},{status:401});
   const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac,acCancelled]=await Promise.all([
-   db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds,output_quality FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null;output_quality:string|null}>(),
-   db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused,output_quality FROM preferences WHERE owner=?").bind(owner).first(),
+   db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds,clip_duration,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null;clip_duration:number|null;output_quality:string|null;moment_preset:string|null;moment_sensitivity:number|null;clip_cooldown_seconds:number|null;lead_in_seconds:number|null;tail_out_seconds:number|null}>(),
+   db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds FROM preferences WHERE owner=?").bind(owner).first(),
    // Edits saved in the dashboard that still need rendering, oldest request first.
    // signals: the source's loudness, for jump cuts and punch-in zooms.
    db.prepare("SELECT id,streamer_id,edit,edit_rev,transcript,source_meta,signals FROM clips WHERE owner=? AND render_state='queued' AND edit IS NOT NULL ORDER BY coalesce(rendered_at,created_at) LIMIT 5").bind(owner).all<{id:string;streamer_id:string;edit:string;edit_rev:number;transcript:string|null;source_meta:string|null;signals:string|null}>(),
@@ -40,6 +40,8 @@ export async function GET(request:Request){
    db.prepare("SELECT a.id,a.options,a.plan,(SELECT json_group_object(c.id,c.streamer_id) FROM clips c WHERE c.owner=a.owner AND c.id IN (SELECT json_extract(value,'$.clip') FROM json_each(a.plan,'$.shots'))) AS streamers FROM autocuts a INDEXED BY autocuts_owner_state WHERE a.owner=? AND a.state IN ('queued','making') AND NOT EXISTS (SELECT 1 FROM clips m WHERE m.id=a.id) ORDER BY a.created_at LIMIT 1").bind(owner).all<{id:string;options:string;plan:string;streamers:string|null}>(),
    db.prepare("SELECT id FROM autocuts INDEXED BY autocuts_owner_state WHERE owner=? AND state='cancelled' AND updated_at>? ORDER BY updated_at DESC LIMIT 50").bind(owner,new Date(Date.now()-86_400_000).toISOString()).all<{id:string}>(),
   ]);
+  const feedbackRows=await db.prepare("SELECT streamer_id,sum(moment_feedback='good') AS good,sum(moment_feedback='missed') AS missed,sum(moment_feedback='not_interesting') AS not_interesting FROM (SELECT streamer_id,moment_feedback,created_at FROM clips WHERE owner=? AND reason IN ('audio','chat','interval') AND moment_feedback IS NOT NULL ORDER BY created_at DESC LIMIT 500) GROUP BY streamer_id").bind(owner).all<{streamer_id:string;good:number;missed:number;not_interesting:number}>();
+  const feedback=Object.fromEntries(feedbackRows.results.map(x=>[x.streamer_id,{good:x.good??0,missed:x.missed??0,notInteresting:x.not_interesting??0}]));
   const markExpiry=new Date(Date.now()-10*60_000).toISOString();
   await db.prepare("DELETE FROM live_clip_marks WHERE owner=? AND state='queued' AND created_at<?").bind(owner,markExpiry).run();
   const liveClipMarks=(await db.prepare("SELECT id,streamer_id,requested_at FROM live_clip_marks WHERE owner=? AND state='queued' ORDER BY created_at LIMIT 50").bind(owner).all<{id:string;streamer_id:string;requested_at:string}>()).results;
@@ -48,7 +50,7 @@ export async function GET(request:Request){
   const control=p?.control??defaults.control,running=control==="running"&&!await automationAllowed(env,db,owner)?"paused":control;
   // streamers is in recording-priority order: the worker gives full capture slots to the first live ones.
   return Response.json({
-   control:running,duration:p?.duration??defaults.duration,dailyLimit:p?.daily_limit??defaults.dailyLimit,intervalSeconds:p?.interval_seconds??defaults.intervalSeconds,outputQuality:p?.output_quality??defaults.outputQuality,captions:p?!!p.captions:defaults.captions,transcribe:p?!!p.transcribe:defaults.transcribe,hooks:p?p.hooks==null||!!p.hooks:defaults.hooks,framing:p?.framing??defaults.framing,
+   control:running,duration:p?.duration??defaults.duration,dailyLimit:p?.daily_limit??defaults.dailyLimit,intervalSeconds:p?.interval_seconds??defaults.intervalSeconds,outputQuality:p?.output_quality??defaults.outputQuality,momentPreset:p?.moment_preset??defaults.momentPreset,momentSensitivity:p?.moment_sensitivity??defaults.momentSensitivity,clipCooldownSeconds:p?.clip_cooldown_seconds??defaults.clipCooldownSeconds,leadInSeconds:p?.lead_in_seconds??defaults.leadInSeconds,tailOutSeconds:p?.tail_out_seconds??defaults.tailOutSeconds,captions:p?!!p.captions:defaults.captions,transcribe:p?!!p.transcribe:defaults.transcribe,hooks:p?p.hooks==null||!!p.hooks:defaults.hooks,framing:p?.framing??defaults.framing,
    style:parse(p?.style),
    // Settings → This PC; each choice left out follows the worker's .env (worker/core.mjs workerTuning).
    // workerRev: their fingerprint, which the worker reports back once it runs with them (Saved → Applied).
@@ -62,7 +64,7 @@ export async function GET(request:Request){
    // Whether this site lends its Twitch app to workers without one (app/api/worker/twitch).
    twitchApp:!!((env as {TWITCH_CLIENT_ID?:string}).TWITCH_CLIENT_ID&&(env as {TWITCH_CLIENT_SECRET?:string}).TWITCH_CLIENT_SECRET),
    worker:readWorkerSettings(p?.worker_settings),workerRev:workerSettingsRev(readWorkerSettings(p?.worker_settings)),
-   streamers:s.results.map(x=>({id:x.id,url:x.url,status:x.status,style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,outputQuality:x.output_quality??null,...chatWeightOf(x.learned,p?.learn)})),
+   streamers:s.results.map(x=>({id:x.id,url:x.url,status:x.status,style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,duration:x.clip_duration??null,outputQuality:x.output_quality??null,momentPreset:x.moment_preset??null,momentSensitivity:x.moment_sensitivity??null,clipCooldownSeconds:x.clip_cooldown_seconds??null,leadInSeconds:x.lead_in_seconds??null,tailOutSeconds:x.tail_out_seconds??null,feedback:feedback[x.id]??{good:0,missed:0,notInteresting:0},...chatWeightOf(x.learned,p?.learn)})),
    liveClipMarks:liveClipMarks.map(x=>({id:x.id,streamerId:x.streamer_id,requestedAt:x.requested_at})),
    recordingDays:(p?.recording_days as number|undefined)??defaults.recordingDays,importClips:(p?.import_clips as number|undefined)??defaults.importClips,viewerClips:readViewerClips(p?.viewer_clips),
    viewerClipPicks:vc.results.map(x=>({id:x.clip_id,streamerId:x.streamer_id,title:x.title,duration:x.duration,views:x.views,createdAt:x.clip_created_at,videoId:x.video_id,vodOffset:x.vod_offset})),clipCommand:(p?.clip_command as string|undefined)??defaults.clipCommand,recordings:rec.results.map(x=>x.id),
@@ -80,3 +82,4 @@ export async function GET(request:Request){
   },{headers:{"Cache-Control":"private, no-store"}});
  }catch(error){console.error("Worker config failed",error);return Response.json({error:"Config unavailable."},{status:503});}
 }
+

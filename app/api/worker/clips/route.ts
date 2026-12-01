@@ -15,7 +15,7 @@ const clipSchema=z.object({id:z.string().uuid(),streamerId:z.string().uuid(),cre
   // Twitch chat during the source: [seconds into it, name, text, colour], for showing chat on the clip.
   messages:z.array(z.tuple([z.number().min(0).max(700),z.string().max(25),z.string().max(200),z.string().regex(/^#[0-9a-f]{6}$/i).nullable()])).max(400).optional(),
   // For the virality score (lib/virality.mjs): the AI's rating of the moment, and how far its chat and loudness stood out.
-  rating:z.number().min(0).max(10).optional(),chatLift:z.number().min(0).max(100).optional(),loudLift:z.number().min(0).max(100).optional()}).optional(),
+  rating:z.number().min(0).max(10).optional(),chatLift:z.number().min(0).max(100).optional(),loudLift:z.number().min(0).max(100).optional(),evidence:z.array(z.enum(["audio","chat","speech","visual"])).max(4).optional()}).optional(),
  source:z.object({width:z.number().int().min(0).max(8192),height:z.number().int().min(0).max(8192),duration:z.number().min(1).max(200),sha,size:z.number().int().min(1024).max(64*1024*1024),
   // The streamer's webcam overlay found by the worker (fractions of the frame), for the facecam layouts.
   face:box.nullish(),

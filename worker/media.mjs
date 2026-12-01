@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { command } from "./process.mjs";
 import { fileURLToPath } from "node:url";
 import { channelUrl, clipHash, clipTextFor, cookieArgs, probeResult, tiktokRoom, tiktokRoomUrl } from "./core.mjs";
-import { candidateWindows, chooseMoment, pickWindow, snapToSentences } from "./highlights.mjs";
+import { candidateWindows, chooseMoment, pickWindow, snapToSentences, speechCueSeconds } from "./highlights.mjs";
 import { defaultEdit, defaultStyle, maskWord, normalizeStyle } from "./edit.mjs";
 import { encodeTimeout, findPhonePicture, renderClip, videoInfo } from "./render.mjs";
 import { applyAutomaticHook } from "./hooks.mjs";
@@ -76,6 +76,15 @@ export function sourceWords(segments,from,to) {
   }
   return out;
 }
+// Per-second visual-change cue from FFmpeg's scene detector. Failure is non-fatal: audio, speech and chat still work.
+export async function visualChanges(file,total,signal){
+  const out=Array(Math.max(0,Math.ceil(total))).fill(0);
+  try{
+    const {stderr}=await run("ffmpeg",["-hide_banner","-nostats","-i",file,"-vf","select='gt(scene,0.18)',showinfo","-an","-f","null","-"],{signal,timeout:Math.min(180_000,Math.max(30_000,total*800)),windowsHide:true,maxBuffer:4*1024*1024});
+    for(const match of stderr.matchAll(/pts_time:([\d.]+)/g)){const sec=Math.floor(Number(match[1]));if(Number.isFinite(sec)&&sec>=0&&sec<out.length)out[sec]++;}
+    return out;
+  }catch(error){if(signal?.aborted)throw error;return [];}
+}
 // Per-second loudness (0-1, relative to the loudest second) and chat message counts across the source, for the
 // editor's "why this moment" heat strip.
 // How far the clip stands out from the rest of its window: the busiest 10 seconds inside [start, end] against the
@@ -106,7 +115,7 @@ export function sourceSignals(energy,chat,from,to) {
 // the editor, and fills in the webcam box when the clip's look uses a facecam layout and has none yet.
 // `rater(texts)` (rateMoments in writer.mjs) scores candidate moments by what was said in them, 0..10 each; with it and
 // a transcript, the clip is the candidate that's best on loudness, chat and what was said together.
-export async function processWindow(raw,{settings,text=null,style,outputQuality="standard",focusFrom=0,focusTo=Infinity,chat=[],background=null,exact=false,hint="",writer=null,rater=null,findFacecam=null,messages=[],chatWeight=0.5,minRating=null,onStep=null,autoHooks=process.env.AUTO_HOOKS!=="false"},dir,signal) {
+export async function processWindow(raw,{settings,text=null,style,outputQuality="standard",focusFrom=0,focusTo=Infinity,chat=[],background=null,exact=false,hint="",writer=null,rater=null,findFacecam=null,messages=[],chatWeight=0.5,momentSensitivity=55,momentPreset="balanced",leadInSeconds=2,tailOutSeconds=3,minRating=null,onStep=null,autoHooks=process.env.AUTO_HOOKS!=="false"},dir,signal) {
   const source=join(dir,"source.mp4"), energyFile=join(dir,"energy.json"), wordsFile=join(dir,"words.json");
   await mkdir(dir,{recursive:true});
   try {
@@ -118,6 +127,7 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     took("loudness");
     const {energy}=JSON.parse(await readFile(energyFile,"utf8"));
     let segments=[];
+    const visualPromise=exact?Promise.resolve([]):visualChanges(raw,energy.length,signal);
     // Transcription, subtitles and the automatic hook: `text` is the streamer's choices, without it the workspace's
     // (clipTextFor). Whisper runs when any of the three needs it; with all three off there are no sentence-aligned cuts.
     const own=text??clipTextFor(settings), transcribe=own.transcribe, captions=own.subtitles;
@@ -130,16 +140,19 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
       if(captions||signal.aborted)throw error;
     }
     const duration=settings.duration, total=energy.length;
-    let start,end,rating=null;
+    let start,end,rating=null,visual=[],speech=[];
     if(exact){start=Math.max(0,focusFrom);end=Math.min(total,focusTo);if(end-start<15)throw new Error("That part of the recording is too short to clip");}
     else{
       // chatWeight: how much chat counts against loudness for this streamer, learned from views (0.5 even).
-      const range={energy,chat,duration,from:Math.max(0,Math.floor(focusFrom)),to:Math.min(total,Math.ceil(focusTo)),chatWeight};
-      const snap=s=>snapToSentences(s,s+duration,segments,{minLen:Math.max(15,duration-8),maxLen:Math.min(90,duration+8),total});
+      visual=await visualPromise;
+      speech=speechCueSeconds(sourceWords(segments,0,total),total);
+      const range={energy,chat,speech,visual,duration,from:Math.max(0,Math.floor(focusFrom)),to:Math.min(total,Math.ceil(focusTo)),chatWeight,sensitivity:momentSensitivity};
+      const snap=s=>{const base=snapToSentences(s,s+duration,segments,{minLen:Math.max(15,duration-8),maxLen:Math.min(90,duration+8),total,pad:0});let a=Math.max(0,base.start-Math.max(0,Math.min(8,leadInSeconds))),b=Math.min(total,base.end+Math.max(0,Math.min(8,tailOutSeconds)));if(b-a>90)b=a+90;return {start:Math.round(a*100)/100,end:Math.round(b*100)/100};};
       const first=pickWindow(range);
       ({start,end}=snap(first));
       // Several spots that are good on loudness and chat, judged on what was said in them too.
-      const candidates=rater&&segments.length&&!signal.aborted?candidateWindows(range).map(c=>({...c,...snap(c.start)})):[];
+      const count=momentPreset==="more"?7:momentPreset==="best"?4:5,gap=Math.max(5,Math.round(duration*(momentPreset==="more"?0.3:momentPreset==="best"?0.7:0.5)));
+      const candidates=rater&&segments.length&&!signal.aborted?candidateWindows({...range,count,gap}).map(c=>({...c,...snap(c.start)})):[];
       if(candidates.length>1){
         const texts=candidates.map(c=>sourceWords(segments,c.start,c.end).map(w=>w[2]).join(" "));
         took("transcription");
@@ -199,7 +212,14 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     // With what the virality score is made from (lib/virality.ts): the AI rating of the moment and how far its chat and
     // loudness stand out from the rest of the window.
     const chatLift=chat.some(v=>v>0)?lift(chat,start,end):null,loudLift=lift(energy,start,end);
-    const signals={...sourceSignals(energy,chat,from,to),messages:sourceMessages(messages,from,to),...(Number.isFinite(rating)&&{rating}),...(chatLift!==null&&{chatLift}),...(loudLift!==null&&{loudLift})};
+    const evidence=[],windowRange=(values,a,b)=>values.slice(Math.max(0,Math.floor(a)),Math.max(0,Math.ceil(b)));
+    const energyWindow=windowRange(energy,start,end),chatWindow=windowRange(chat,start,end);
+    if(energyWindow.length&&Math.max(...energyWindow)>0&&energyWindow.reduce((a,b)=>a+b,0)/energyWindow.length>=Math.max(...energy)*0.18)evidence.push("audio");
+    const typicalChat=[...chat].sort((a,b)=>a-b)[Math.floor(chat.length/2)]??0;
+    if(chatWindow.length&&Math.max(...chatWindow)>=Math.max(3,typicalChat*2.5))evidence.push("chat");
+    if(windowRange(speech,start,end).some(x=>x>0))evidence.push("speech");
+    if(windowRange(visual,start,end).some(x=>x>0))evidence.push("visual");
+    const signals={...sourceSignals(energy,chat,from,to),messages:sourceMessages(messages,from,to),evidence,...(Number.isFinite(rating)&&{rating}),...(chatLift!==null&&{chatLift}),...(loudLift!==null&&{loudLift})};
     took("framing");
     const rendered=await renderClip(source,{edit,words,width:info.width,height:info.height,background:bg,energy:signals.energy,messages:signals.messages,quality:outputQuality},join(dir,"clip.mp4"),signal);
     const sourceBytes=await readFile(source);

@@ -8,8 +8,8 @@ import { DEFAULT_CREDIT, applyRules, parseBrief, readRules } from "../lib/postin
 import { StreamerViewerClips, type ViewerClipsOwn, type ViewerClipsWs } from "./viewer-clips";
 
 type Rules = { credit: boolean; creditText: string; label: string; hashtags: string[]; mentions: string[]; minSeconds: number | null; maxSeconds: number | null; brief: string };
-type Streamer = { id: string; name: string; url: string; status: string; accounts: string[]; capture_mode?: string; publish_mode?: string | null; clip_text?: string | null; posting_rules?: unknown; platform?: string; viewer_clips?: ViewerClipsOwn; daily_limit?: number | null; interval_seconds?: number | null; outputQuality?: OutputQuality | null };
-export type StreamerChanges = { name: string; url: string; status: string; accounts: string[]; captureMode: string; publishMode: string; clipText: ClipText; postingRules: Rules; viewerClips?: ViewerClipsOwn; dailyLimit: number | null; intervalSeconds: number | null; outputQuality: OutputQuality | null };
+type Streamer = { id: string; name: string; url: string; status: string; accounts: string[]; capture_mode?: string; publish_mode?: string | null; clip_text?: string | null; posting_rules?: unknown; platform?: string; viewer_clips?: ViewerClipsOwn; daily_limit?: number | null; interval_seconds?: number | null; outputQuality?: OutputQuality | null; moment_preset?: "more"|"balanced"|"best"|null; moment_sensitivity?: number|null; clip_cooldown_seconds?: number|null; lead_in_seconds?: number|null; tail_out_seconds?: number|null; clip_duration?:number|null };
+export type StreamerChanges = { name: string; url: string; status: string; accounts: string[]; captureMode: string; publishMode: string; clipText: ClipText; postingRules: Rules; viewerClips?: ViewerClipsOwn; dailyLimit: number | null; intervalSeconds: number | null; clipDuration:number|null; outputQuality: OutputQuality | null; momentPreset:"more"|"balanced"|"best"|null; momentSensitivity:number|null; clipCooldownSeconds:number|null; leadInSeconds:number|null; tailOutSeconds:number|null };
 export type ClipText = { transcribe?: boolean; subtitles?: boolean; hook?: boolean };
 type Choice = "workspace" | "on" | "off";
 const TEXT_KEYS = ["transcribe", "subtitles", "hook"] as const;
@@ -78,8 +78,8 @@ export function PublishModeField({ value, onChange, ws }: { value: string; onCha
     <small>{note}</small></label>;
 }
 
-export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, workspaceText, workspaceViewer, workspaceLimit, picker, onSave }: {
-  streamer: Streamer; hasAccounts: boolean; busy: boolean; workspaceMode: string; workspaceText: { transcribe: boolean; subtitles: boolean; hooks?: boolean }; workspaceViewer: { importClips: number } & ViewerClipsWs; workspaceLimit: number;
+export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, workspaceText, workspaceViewer, workspaceLimit, workspaceDuration, workspaceMoments, picker, onSave }: {
+  streamer: Streamer; hasAccounts: boolean; busy: boolean; workspaceMode: string; workspaceText: { transcribe: boolean; subtitles: boolean; hooks?: boolean }; workspaceViewer: { importClips: number } & ViewerClipsWs; workspaceLimit: number; workspaceDuration:number; workspaceMoments:{momentPreset:string;momentSensitivity:number;clipCooldownSeconds:number;leadInSeconds:number;tailOutSeconds:number};
   picker: (value: string[], onChange: (next: string[]) => void) => ReactNode; onSave: (changes: StreamerChanges) => void;
 }) {
   const [name, setName] = useState(streamer.name), [url, setUrl] = useState(streamer.url), [status, setStatus] = useState(streamer.status), [accounts, setAccounts] = useState(streamer.accounts), [mode, setMode] = useState(streamer.capture_mode ?? "clip"), [publish, setPublish] = useState(streamer.publish_mode ?? "workspace");
@@ -90,10 +90,12 @@ export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, works
   // Empty follows Settings → Daily limit.
   const [limit, setLimit] = useState<number | null>(streamer.daily_limit ?? null);
   const [interval, setInterval] = useState<number | null>(streamer.interval_seconds ?? null);
+  const [clipDuration,setClipDuration]=useState<number|null>(streamer.clip_duration??null);
   const [quality, setQuality] = useState<OutputQuality | null>(streamer.outputQuality ?? null);
+  const [momentPreset,setMomentPreset]=useState<"more"|"balanced"|"best"|null>(streamer.moment_preset??null),[momentSensitivity,setMomentSensitivity]=useState<number|null>(streamer.moment_sensitivity??null),[cooldown,setCooldown]=useState<number|null>(streamer.clip_cooldown_seconds??null),[leadIn,setLeadIn]=useState<number|null>(streamer.lead_in_seconds??null),[tailOut,setTailOut]=useState<number|null>(streamer.tail_out_seconds??null);
   const twitch = /^https:\/\/(www\.)?twitch\.tv\//i.test(url.trim());
   const moved = url.trim() !== streamer.url;
-  return <form className="form-body" onSubmit={e => { e.preventDefault(); onSave({ name: name.trim(), url: url.trim(), status, accounts, captureMode: mode, publishMode: publish, clipText, postingRules: rules, dailyLimit: limit, intervalSeconds: interval, outputQuality: quality, ...(twitch && { viewerClips: viewer }) }); }}>
+  return <form className="form-body" onSubmit={e => { e.preventDefault(); onSave({ name: name.trim(), url: url.trim(), status, accounts, captureMode: mode, publishMode: publish, clipText, postingRules: rules, dailyLimit: limit, intervalSeconds: interval, clipDuration, outputQuality: quality, momentPreset,momentSensitivity,clipCooldownSeconds:cooldown,leadInSeconds:leadIn,tailOutSeconds:tailOut,...(twitch && { viewerClips: viewer }) }); }}>
     <label>Display name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
     <label>Channel URL<input type="url" required value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.twitch.tv/channel" />
       <small>{moved ? "Changing it follows a different channel from the next check. Clips already captured stay with this streamer." : "Twitch, YouTube, Kick or TikTok LIVE."}</small></label>
@@ -108,6 +110,11 @@ export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, works
     <label>Daily clip limit<input type="number" min={1} max={100} placeholder={"Workspace setting (" + workspaceLimit + ")"} value={limit ?? ""} onChange={e => setLimit(e.target.value === "" ? null : Math.max(1, Math.min(100, Math.round(Number(e.target.value)))))} />
       <small>Most clips a day from this streamer (resets at midnight UTC). Leave empty to use Settings → Daily limit. Viewers&apos; Twitch clips have their own limit.</small></label>
     <label>Timestamp clips every<select value={interval ?? ""} onChange={e => setInterval(e.target.value === "" ? null : Number(e.target.value))}><option value="">Workspace setting</option><option value="0">Off</option>{[5,10,15,30,60].map(n=><option value={n} key={n}>{n} seconds</option>)}</select><small>Add a normal-length clip centered on a stream timestamp at this cadence. Leave on Workspace setting to follow Settings → Finding moments.</small></label>
+    <label>Automatic clip length<select value={clipDuration??""} onChange={e=>setClipDuration(e.target.value===""?null:Number(e.target.value))}><option value="">Workspace setting ({workspaceDuration}s)</option>{Array.from({length:16},(_,i)=>15+i*5).map(n=><option value={n} key={n}>{n} seconds</option>)}</select><small>Length for clips detected from this channel. Leave on Workspace setting to follow Settings.</small></label>
+        <label>Moment selection<select value={momentPreset??""} onChange={e=>setMomentPreset((e.target.value||null) as typeof momentPreset)}><option value="">Workspace setting ({workspaceMoments.momentPreset})</option><option value="more">More clips</option><option value="balanced">Balanced</option><option value="best">Best moments</option></select><small>More favors catching more moments; Best uses a higher quality threshold. Audio, chat, speech and scene changes are combined.</small></label>
+    <label>Detection sensitivity <span className="value">{momentSensitivity??workspaceMoments.momentSensitivity}%{momentSensitivity===null?" · workspace":""}</span><input type="range" min="0" max="100" step="5" value={momentSensitivity??workspaceMoments.momentSensitivity} onChange={e=>setMomentSensitivity(Number(e.target.value))}/><button type="button" className="text-button" onClick={()=>setMomentSensitivity(null)}>Use workspace setting</button></label>
+    <label>Minimum time between automatic clips<select value={cooldown??""} onChange={e=>setCooldown(e.target.value===""?null:Number(e.target.value))}><option value="">Workspace setting ({workspaceMoments.clipCooldownSeconds}s)</option>{[0,30,60,90,120,180,300,600].map(n=><option key={n} value={n}>{n===0?"No minimum":n+" seconds"}</option>)}</select></label>
+    <div className="split-fields"><label>Lead-in<select value={leadIn??""} onChange={e=>setLeadIn(e.target.value===""?null:Number(e.target.value))}><option value="">Workspace ({workspaceMoments.leadInSeconds}s)</option>{Array.from({length:9},(_,n)=><option value={n} key={n}>{n}s</option>)}</select></label><label>Tail-out<select value={tailOut??""} onChange={e=>setTailOut(e.target.value===""?null:Number(e.target.value))}><option value="">Workspace ({workspaceMoments.tailOutSeconds}s)</option>{Array.from({length:9},(_,n)=><option value={n} key={n}>{n}s</option>)}</select></label></div>
     <label>Video quality<select value={quality ?? ""} onChange={e => setQuality(e.target.value ? e.target.value as OutputQuality : null)}><option value="">Workspace setting (Standard)</option>{Object.entries(outputQualityLabels).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select><small>Choose this channel&apos;s finished-clip quality, or leave it on the workspace setting.</small></label>
     </div></details>
     <PublishModeField value={publish} onChange={setPublish} ws={workspaceMode} />
@@ -118,3 +125,6 @@ export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, works
     <button className="primary" type="submit" disabled={busy || !name.trim() || !url.trim()}>{busy ? <Loader2 size={15} className="spin" /> : <Check size={15} />}Save changes</button>
   </form>;
 }
+
+
+

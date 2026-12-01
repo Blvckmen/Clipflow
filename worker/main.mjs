@@ -8,6 +8,7 @@ import { Store, allowed, channelUrl, clipTextFor, dueForProbe, limitFor, plan, q
 // A streamer's transcription, subtitles and automatic hook with these settings (its own choices, else the workspace's).
 const textOf = (settings, id) => clipTextFor(settings, settings.streamers.find(s => s.id === id));
 const qualityOf = (settings, id) => settings?.streamers?.find(s => s.id === id)?.outputQuality ?? settings?.outputQuality ?? "standard";
+const durationOf = (settings, id) => settings?.streamers?.find(s => s.id === id)?.duration ?? settings?.duration ?? 30;
 import { chatSpike, commandTrigger, perSecond } from "./highlights.mjs";
 import { eventText, openChat } from "./chat.mjs";
 import { PROBE_TIMEOUT_MS, lift, probeLive, processWindow, streamlink } from "./media.mjs";
@@ -59,6 +60,13 @@ const liveCheckMs = seconds(env.LIVE_CHECK_SECONDS, 120), probeConcurrency = 3, 
 const postRollMs = 20_000;
 // Why a clip was cut; the code is sent to the dashboard with the clip.
 const reasonLabel = { command: "!clip in chat", event: "gift, sub or raid", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", interval: "scheduled interval", marker: "marked by you", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip", autocut: "AutoCut montage" };
+const momentSettings=(settings,id)=>settings?.streamers?.find(s=>s.id===id)??{};
+const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+function momentThreshold(settings,id){
+  const s=momentSettings(settings,id),preset=s.momentPreset??settings?.momentPreset??"balanced",sensitivity=s.momentSensitivity??settings?.momentSensitivity??55,feedback=s.feedback??{};
+  const presetBias={more:-2,balanced:0,best:2}[preset]??0,feedbackBias=clamp(((feedback.notInteresting??0)-(feedback.good??0)-(feedback.missed??0))*0.1,-1.5,1.5);
+  return clamp(Math.round(tuning.minRating+presetBias+(50-sensitivity)/25+feedbackBias),1,10);
+}
 // How often a live Twitch channel is asked for the clips viewers just made (each becomes a trigger, see crowdMoments in
 // triggers.mjs). 0 turns it off. Needs the worker's Twitch app (the same one viewers' clips use).
 const crowdEveryMs = Math.max(0, Number(env.CROWD_CHECK_SECONDS ?? 30) || 0) * 1000;
@@ -298,7 +306,7 @@ async function startSession(streamer) {
   const recording = keep ? { id: crypto.randomUUID(), chat: [], chatSeen: 0, startMs: 0, marks: [] } : null;
   if (recording) recording.dir = join(dataDir, "recordings", recording.id);
   const recorder = new Recorder(channelUrl(streamer.url), keep ? join(recording.dir, "segments") : join(dataDir, "buffer", streamer.id), { bufferSeconds, streamlink, keep });
-  const session = { streamer, mode, recording, recorder, chat: null, startedMs: Date.now(), lastClipMs: Date.now(), nextIntervalAt: Date.now(), queue: [], coveredUntil: Date.now(), lastSpikeMs: 0, busy: false, commandSeen: Date.now(), eventSeen: Date.now(), crowd: { lastPoll: 0, polling: false, seen: new Set(), warned: false } };
+  const session = { streamer, mode, recording, recorder, chat: null, startedMs: Date.now(), lastClipMs: Date.now(), lastAutoClipMs: -Infinity, nextIntervalAt: Date.now(), queue: [], coveredUntil: Date.now(), lastSpikeMs: 0, busy: false, commandSeen: Date.now(), eventSeen: Date.now(), crowd: { lastPoll: 0, polling: false, seen: new Set(), warned: false } };
   sessions.set(streamer.id, session);
   try { await recorder.start(); }
   catch (error) { sessions.delete(streamer.id); problem("Could not start recording " + streamer.url + ": " + error.message); return; }
@@ -357,14 +365,15 @@ function logChat(session, final = false) {
 // Copies the buffered window out immediately (the buffer moves on), then queues the slow processing.
 async function clipWindow(session, fromMs, toMs, reason) {
   const { streamer } = session, settings = config;
+  const duration = durationOf(settings, streamer.id);
   const id = crypto.randomUUID(), dir = join(dataDir, "clips", streamer.id, id), raw = join(dir, "window.m2t");
   session.busy = true;
   try {
-    store.add(id, streamer.id, join(dir, "clip.mp4"), settings.duration, textOf(settings, streamer.id).subtitles, reason);
+    store.add(id, streamer.id, join(dir, "clip.mp4"), duration, textOf(settings, streamer.id).subtitles, reason);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
     const anchored = reason === "interval" || reason === "marker", intervalCenter = (fromMs + toMs) / 2;
-    const padMs = anchored ? settings.duration * 500 + 10_000 : 0;
+    const padMs = anchored ? duration * 500 + 10_000 : 0;
     const rawStartMs = await session.recorder.extract(fromMs - padMs, toMs + padMs, raw, AbortSignal.timeout(60_000));
     const rawEndMs = toMs + padMs;
     const length = (rawEndMs - rawStartMs) / 1000 + 10;
@@ -375,8 +384,8 @@ async function clipWindow(session, fromMs, toMs, reason) {
     // Subs, gifts, bits and raids during the window (and just before it: the reaction comes after), for the AI.
     const events = session.chat?.events.filter(e => e.t >= rawStartMs - 30_000 && e.t <= toMs) ?? [];
     const chat = session.chat ? perSecond(session.chat.times, rawStartMs, length) : [];
-    const focusFrom = anchored ? (intervalCenter - settings.duration * 500 - rawStartMs) / 1000 : (fromMs - rawStartMs) / 1000;
-    const focusTo = anchored ? focusFrom + settings.duration : (toMs - rawStartMs) / 1000;
+    const focusFrom = anchored ? (intervalCenter - duration * 500 - rawStartMs) / 1000 : (fromMs - rawStartMs) / 1000;
+    const focusTo = anchored ? focusFrom + duration : (toMs - rawStartMs) / 1000;
     // strength: how far chat jumped in this moment, so a backlog makes the biggest moments first (triggers.mjs pickJob).
     jobs.push({ queuedAt: Date.now(), id, dir, raw, streamer, settings, style, reason, rawStartMs, chatLines, events, chat, focusFrom, focusTo, strength: lift(chat, focusFrom, focusTo) ?? 0 });
     void processJobs();
@@ -482,16 +491,18 @@ async function clipJob(job) {
       const happened = (job.events ?? []).filter(e => e.kind !== "sub" || (job.events ?? []).length <= 5).slice(-8).map(eventText);
       const writer = ({ transcript, from, to }) => writeClipText({ transcript, streamer: who.name, platform: who.platform, title, events: happened,
         chat: job.chatLines?.length ? chatSample(job.chatLines, job.rawStartMs + from * 1000, job.rawStartMs + to * 1000 + 10_000) : [] }, { signal: controller.signal });
+      const detection=momentSettings(job.settings,job.streamer.id);
       const result = await processWindow(job.raw, { settings: job.settings, text: textOf(job.settings, job.streamer.id), style: job.style, outputQuality: qualityOf(job.settings, job.streamer.id), focusFrom: job.focusFrom, focusTo: job.focusTo, chat: job.chat, exact: !!job.exact,
         hint: [who.name, title].filter(Boolean).join(". "), writer: writerEnabled() ? writer : null,
         // Weighs what was said when choosing the moment (not for exact picks, which are kept as they are).
         // Chat against loudness for this streamer, as learned from how its clips did (0.5 until then).
         chatWeight: job.settings.streamers.find(s => s.id === job.streamer.id)?.chatWeight ?? 0.5,
+        momentSensitivity:detection.momentSensitivity??job.settings.momentSensitivity??55,momentPreset:detection.momentPreset??job.settings.momentPreset??"balanced",leadInSeconds:detection.leadInSeconds??job.settings.leadInSeconds??2,tailOutSeconds:detection.tailOutSeconds??job.settings.tailOutSeconds??3,
         // Twitch chat during the window, kept with the clip so it can be shown on it.
         messages: (job.chatLines ?? []).map(l => [(l.t - job.rawStartMs) / 1000, l.name ?? "", l.text, l.color ?? null]),
         // Clips with no other sign of a moment (the every-10-minutes check on streams without chat) are skipped when the
         // AI rates every candidate below AI_MIN_RATING (default 6 of 10); chat spikes, !clip and viewers' clips never are.
-        minRating: job.reason === "audio" ? tuning.minRating || null : null, autoHooks: tuning.autoHooks, onStep,
+        minRating: ["audio","interval"].includes(job.reason) ? momentThreshold(job.settings,job.streamer.id) : null, autoHooks: tuning.autoHooks, onStep,
         rater: pickerEnabled() && !job.exact ? texts => rateMoments(texts, { streamer: who.name, title, events: happened, chat: job.chatLines?.length ? chatSample(job.chatLines, job.rawStartMs, job.rawStartMs + 120_000, 15) : [] }, { signal: controller.signal }) : null, findFacecam, background: edit => backgroundFor(edit, job.id, title ?? "") }, job.dir, controller.signal);
       store.ready(job.id, result.sha, Math.min(90, Math.max(15, Math.round(result.end - result.start))));
       made = true;
@@ -581,7 +592,7 @@ async function checkSessions() {
     if (session.busy || session.mode === "record" || limitReached) continue;
     // Viewers clipping a moment live (Twitch): queued like a chat spike when the answer comes back.
     if (session.chat) void pollCrowd(session);
-    const latest = session.recorder.latestMs(), preRollMs = Math.max(45, settings.duration + 15) * 1000;
+    const duration = durationOf(settings, id), latest = session.recorder.latestMs(), preRollMs = Math.max(45, duration + 15) * 1000;
     // "!clip" and chat spikes queue up (triggers.mjs): none is lost to a cool-down, ones close together become one clip.
     if (command) {
       session.commandSeen = command.atMs;
@@ -614,26 +625,29 @@ async function checkSessions() {
     }
     // Nothing triggered: check the next stretch nobody has looked at yet (the AI rating drops the dull ones).
     const chosenInterval = settings.streamers.find(s => s.id === id)?.intervalSeconds ?? settings.intervalSeconds ?? 0;
+    const momentConfig=momentSettings(settings,id),cooldown=(momentConfig.clipCooldownSeconds??settings.clipCooldownSeconds??90)*1000,autoGapReady=now-session.lastAutoClipMs>=cooldown;
     // Optional timestamp checks make a normal-length clip around the current stream position. They have their own
     // smaller share of the daily limit so automatic coverage picks still run, alongside chat and viewer triggers.
-    if (chosenInterval > 0 && now >= session.nextIntervalAt && latest - session.startedMs >= (settings.duration + 10) * 1000) {
+    if (chosenInterval > 0 && autoGapReady && now >= session.nextIntervalAt && latest - session.startedMs >= (duration + 10) * 1000) {
       session.nextIntervalAt = now + chosenInterval * 1000;
       const intervalCap = Math.max(1, Math.floor(dailyLimit * 0.35));
       const intervalPending = jobs.filter(j => j.streamer?.id === id && j.reason === "interval" && !j.resumed).length +
         [...running].filter(r => r.job.streamer?.id === id && r.job.reason === "interval").length;
       if (madeToday < intervalCap && intervalPending < 1) {
-        const center = latest - settings.duration * 500 - 10_000;
+        const center = latest - duration * 500 - 10_000;
+        session.lastAutoClipMs=now;
         void clipWindow(session, center - 500, center + 500, "interval");
       }
       continue;
     }
-    const lookbackS = Math.min(bufferSeconds - 20, Math.max(pickerEnabled() ? 180 : 90, settings.duration * 2));
-    if (now - session.lastClipMs < coverEveryMs || session.recorder.buffered() < lookbackS * 0.8) continue;
+    const lookbackS = Math.min(bufferSeconds - 20, Math.max(pickerEnabled() ? 180 : 90, duration * 2));
+    if (now - session.lastClipMs < coverEveryMs || !autoGapReady || session.recorder.buffered() < lookbackS * 0.8) continue;
     // The last part of the daily limit is kept for moments people react to.
     if (!coverageRoom(madeToday, dailyLimit, tuning.coverageShare)) continue;
     const span = coverageWindow({ coveredUntil: session.coveredUntil, latest, lookbackMs: lookbackS * 1000, waiting: jobs.filter(j => j.reason === "audio" && !j.resumed).length + [...running].filter(r => r.job.reason === "audio").length });
     if (span) {
       session.lastClipMs = now;
+      session.lastAutoClipMs=now;
       session.coveredUntil = span.toMs;
       void clipWindow(session, span.fromMs, span.toMs, "audio");
     }
@@ -1035,7 +1049,7 @@ async function keyframeBefore(file, t) {
 // Queues one clip of [start, end] seconds of a recording. `exact`: exactly that range; otherwise the usual window
 // search and sentence snapping run around it.
 async function clipFromRecording(row, start, end, { reason, exact, tracker }) {
-  const settings = config, file = recordingFile(row);
+  const baseSettings = config, settings = { ...baseSettings, duration: durationOf(baseSettings, row.streamer) }, file = recordingFile(row);
   const streamer = settings.streamers.find(s => s.id === row.streamer) ?? { id: row.streamer, url: "removed streamer" };
   const id = crypto.randomUUID(), dir = join(dataDir, "clips", row.streamer, id), raw = join(dir, "window.m2t");
   const from = await keyframeBefore(file, Math.max(0, start - RECORDING_PAD)), to = Math.min(row.duration ?? Infinity, end + RECORDING_PAD);
@@ -1064,7 +1078,7 @@ async function clipFromRecording(row, start, end, { reason, exact, tracker }) {
 async function clipBestMoments(row, count, tracker) {
   const { energy } = await readJson(join(row.dir, "energy.json"), { energy: [] });
   const chat = await readJson(join(row.dir, "chat.json"), []);
-  const duration = config.duration;
+  const duration = durationOf(config, row.streamer);
   // The first minute is skipped when the stream is long enough: it's usually a "starting soon" screen.
   const starts = pickMoments({ energy, chat, duration, count, skip: energy.length > duration * 4 + 60 ? 60 : 0 });
   if (tracker) tracker.left = starts.length;

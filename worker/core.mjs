@@ -40,6 +40,12 @@ export function validateControl(c) {
   // Dashboards that predate the transcribe setting omit it: transcribe, as before.
   c.transcribe ??= true;
   if (typeof c.transcribe !== "boolean") throw new Error("Invalid transcribe setting");
+  c.momentPreset ??= "balanced";
+  c.momentSensitivity ??= 55;
+  c.clipCooldownSeconds ??= 90;
+  c.leadInSeconds ??= 2;
+  c.tailOutSeconds ??= 3;
+  if (!["more","balanced","best"].includes(c.momentPreset) || !Number.isInteger(c.momentSensitivity) || c.momentSensitivity < 0 || c.momentSensitivity > 100 || !Number.isInteger(c.clipCooldownSeconds) || c.clipCooldownSeconds < 0 || c.clipCooldownSeconds > 900 || !Number.isInteger(c.leadInSeconds) || c.leadInSeconds < 0 || c.leadInSeconds > 8 || !Number.isInteger(c.tailOutSeconds) || c.tailOutSeconds < 0 || c.tailOutSeconds > 8) throw new Error("Invalid moment settings");
   // A template id (worker/edit.mjs TEMPLATES).
   if (!["blur","crop","fit","split","cam","camBottom","pip","circle","phone"].includes(c.framing)) throw new Error("Invalid framing");
   // Split-screen background videos in the workspace library; dashboards that predate them omit the list.
@@ -58,6 +64,10 @@ export function validateControl(c) {
     // This streamer's own transcription, subtitles and hook choices; dashboards that predate them omit the object.
     // Learned from views: how much chat counts against loudness when picking this streamer's moments.
     if (s.chatWeight !== undefined && !(typeof s.chatWeight === "number" && s.chatWeight >= 0.2 && s.chatWeight <= 0.8)) throw new Error("Invalid learned chat weight");
+    if (s.momentPreset != null && !["more","balanced","best"].includes(s.momentPreset)) throw new Error("Invalid channel moment preset");
+    if (s.duration != null && (!Number.isInteger(s.duration) || s.duration < 15 || s.duration > 90)) throw new Error("Invalid channel clip duration");
+    for (const [key, max] of [["momentSensitivity",100],["clipCooldownSeconds",900],["leadInSeconds",8],["tailOutSeconds",8]]) if (s[key] != null && (!Number.isInteger(s[key]) || s[key] < 0 || s[key] > max)) throw new Error("Invalid channel moment setting");
+    if (s.feedback !== undefined && (!s.feedback || typeof s.feedback !== "object" || [s.feedback.good,s.feedback.missed,s.feedback.notInteresting].some(v => !Number.isInteger(v) || v < 0 || v > 500))) throw new Error("Invalid channel feedback");
     s.text ??= {};
     if (typeof s.text !== "object" || Array.isArray(s.text) || Object.entries(s.text).some(([k, v]) => !["transcribe","subtitles","hook"].includes(k) || typeof v !== "boolean")) throw new Error("Invalid streamer text settings");
     channelUrl(s.url); ids.add(s.id);
@@ -314,3 +324,5 @@ export class Store {
   remove(id) {this.db.prepare("DELETE FROM clips WHERE id=?").run(id);}
   close() {this.db.close();}
 }
+
+

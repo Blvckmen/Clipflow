@@ -33,10 +33,16 @@ export const streamers = sqliteTable("streamers", {
  intervalSeconds:integer("interval_seconds"),
  // Output encode preference for clips from this channel; null follows workspace output_quality.
  outputQuality:text("output_quality"),
+ // Per-channel moment picking controls; null follows the workspace's value.
+ momentPreset:text("moment_preset"),momentSensitivity:integer("moment_sensitivity"),clipCooldownSeconds:integer("clip_cooldown_seconds"),leadInSeconds:integer("lead_in_seconds"),tailOutSeconds:integer("tail_out_seconds"),
+ // Clip length in seconds; null follows preferences.duration.
+ clipDuration:integer("clip_duration"),
 },t=>[uniqueIndex("streamers_owner_url").on(t.owner,t.url)]);
 export const preferences=sqliteTable("preferences",{
  owner:text("owner").primaryKey(),// The column default stays "automatic" (changing it needs a table rebuild); every INSERT sets mode itself, "review"
  autocutPaused:integer("autocut_paused",{mode:"boolean"}).notNull().default(false),
+ // How the detector balances clip volume, sensitivity, spacing and sentence boundaries.
+ momentPreset:text("moment_preset").notNull().default("balanced"),momentSensitivity:integer("moment_sensitivity").notNull().default(55),clipCooldownSeconds:integer("clip_cooldown_seconds").notNull().default(90),leadInSeconds:integer("lead_in_seconds").notNull().default(2),tailOutSeconds:integer("tail_out_seconds").notNull().default(3),
  // for a new workspace (lib/clipflow.ts defaults.mode), so the default is never used.
  mode:text("mode").notNull().default("automatic"),duration:integer("duration").notNull().default(45),dailyLimit:integer("daily_limit").notNull().default(5),captions:integer("captions",{mode:"boolean"}).notNull().default(true),destinations:text("destinations").notNull().default('[]'),control:text("control").notNull().default("paused"),framing:text("framing").notNull().default("blur"),outputQuality:text("output_quality").notNull().default("standard"),
  // Post caption; {streamer} and {platform} are replaced with the clip's channel name and source platform.
@@ -112,6 +118,8 @@ export const clips=sqliteTable("clips",{
  review:text("review").notNull().default("approved"),reviewedAt:text("reviewed_at"),
  // Why a rejected clip was rejected (lib/reject-reasons.mjs): boring | context | subtitles | framing; null when not given.
  rejectReason:text("reject_reason"),
+ // Owner feedback used to tune automatic moment selection: good | missed | not_interesting.
+ momentFeedback:text("moment_feedback"),
  // What made the worker cut this clip: "chat" (chat spike) or "audio" (loudest recent moment).
  reason:text("reason"),
  // Editor material, reported by the worker: the unframed source in R2 (with its hash and size, checked on upload),

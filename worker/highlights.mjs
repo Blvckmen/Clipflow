@@ -24,12 +24,26 @@ export function chatSpike(times, nowMs, { sinceMs, window = 10, history = 300, m
 
 const normalised = values => { const max = Math.max(0, ...values); return max > 0 ? values.map(v => v / max) : values.map(() => 0); };
 
+// Speech cues that often mark a reaction rather than ordinary narration. The transcript remains local to the worker.
+const reactionWords=new Set(["wow","whoa","what","wait","no","way","really","insane","crazy","amazing","awesome","incredible","unbelievable","lets","go","bro","dude","laugh","laughing","laughter","screaming","scream","oh","god","holy","damn","dead","clutch","brilliant","finally","yes","nope"]);
+export function speechCueSeconds(words,seconds){
+ const out=Array(Math.max(0,Math.ceil(seconds))).fill(0);
+ for(const [start,,raw] of words??[]){const i=Math.floor(start);if(i<0||i>=out.length)continue;const text=String(raw??""),tokens=text.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu,"").split(/\s+/);let score=tokens.reduce((n,w)=>n+(reactionWords.has(w)?1:0),0);if(/[!?]{1,}/.test(text))score+=0.35;if(text.length>2&&text===text.toUpperCase())score+=0.25;out[i]+=score;}
+ return out.map(x=>Math.min(3,x));
+}
+
+function fusedScore({energy,chat=[],speech=[],visual=[],chatWeight=0.5,sensitivity=55,lag=4}){
+ const e=normalised(energy),c=normalised(chat),sp=normalised(speech),v=normalised(visual),useChat=c.some(x=>x>0),useSpeech=sp.some(x=>x>0),useVisual=v.some(x=>x>0);
+ const extra=0.15+Math.max(0,Math.min(100,Number(sensitivity)||0))/100*0.25,core=1-extra;
+ const weights=[core*(useChat?1-chatWeight:1),core*(useChat?chatWeight:0),useSpeech?extra*0.65:0,useVisual?extra*0.35:0],sum=weights.reduce((a,b)=>a+b,0)||1;
+ return i=>((e[i]??0)*weights[0]+(c[i+lag]??0)*weights[1]+(sp[i]??0)*weights[2]+(v[i]??0)*weights[3])/sum;
+}
+
 // Best clip start in [from, to - duration], scoring each second by loudness and by chat activity `lag` seconds
 // later (viewers react after the moment). Without chat the choice is loudness alone.
 // `chatWeight` (0..1, even at 0.5): how much chat counts against loudness; learned per streamer from views.
-export function pickWindow({ energy, chat = [], duration, from = 0, to = energy.length, lag = 4, chatWeight = 0.5 }) {
-  const e = normalised(energy), c = normalised(chat), useChat = c.some(v => v > 0);
-  const score = i => (e[i] ?? 0) * (useChat ? 1 - chatWeight : 1) + (useChat ? (c[i + lag] ?? 0) * chatWeight : 0);
+export function pickWindow({ energy, chat = [], speech = [], visual = [], duration, from = 0, to = energy.length, lag = 4, chatWeight = 0.5, sensitivity = 55 }) {
+  const score = fusedScore({energy,chat,speech,visual,chatWeight,sensitivity,lag});
   const last = Math.max(from, Math.min(to, energy.length) - duration);
   let best = from, bestScore = -1;
   for (let s = from; s <= last; s++) {
@@ -70,9 +84,8 @@ export function commandTrigger(commands, { sinceMs, who = "mods", crowd = 3, win
 
 // Up to `count` distinct candidate starts in [from, to - duration], best loudness-and-chat score first (the same
 // score as pickWindow), each at least `gap` seconds from the others. `score` is relative to the best (1).
-export function candidateWindows({ energy, chat = [], duration, from = 0, to = energy.length, lag = 4, count = 4, gap = Math.max(5, Math.round(duration / 2)), chatWeight = 0.5 }) {
-  const e = normalised(energy), c = normalised(chat), useChat = c.some(v => v > 0);
-  const score = i => (e[i] ?? 0) * (useChat ? 1 - chatWeight : 1) + (useChat ? (c[i + lag] ?? 0) * chatWeight : 0);
+export function candidateWindows({ energy, chat = [], speech = [], visual = [], duration, from = 0, to = energy.length, lag = 4, count = 4, gap = Math.max(5, Math.round(duration / 2)), chatWeight = 0.5, sensitivity = 55 }) {
+  const score = fusedScore({energy,chat,speech,visual,chatWeight,sensitivity,lag});
   const last = Math.max(from, Math.min(to, energy.length) - duration), all = [];
   for (let s = from; s <= last; s++) { let total = 0; for (let i = s; i < s + duration; i++) total += score(i); all.push({ start: s, total }); }
   all.sort((a, b) => b.total - a.total || a.start - b.start);
