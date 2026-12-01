@@ -73,6 +73,7 @@ const actionSchema=z.discriminatedUnion("action",[
  // `platform` is the pre-multi-account form: it disconnects that platform's only account.
  z.object({action:z.literal("disconnect"),id:z.string().uuid().optional(),platform:z.enum(["instagram"]).optional()}),
  z.object({action:z.literal("retryPost"),id:z.string().min(1).max(64)}),
+ z.object({action:z.literal("retryPosts"),ids:z.array(z.string().min(1).max(64)).min(1).max(100)}),
  z.object({action:z.literal("restartWorker"),now:z.boolean().optional()}),
  z.object({action:z.literal("workerPower"),power:z.enum(["running","stopped"])}),
  z.object({action:z.literal("schedulePost"),id:z.string().min(1).max(64),at:z.string().regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/).nullable()}),
@@ -128,7 +129,7 @@ const parse=(json:unknown)=>{try{return typeof json==="string"?JSON.parse(json):
 // The library's clips, newest first, CLIPS_PAGE at a time: the dashboard loads the newest page, and ?before=<created_at>
 // pages further back ("Load older clips"), read through the clips_owner_created index.
 const CLIPS_PAGE=200;
-const CLIPS_SQL="SELECT c.id,c.streamer_id,c.created_at,c.duration,c.captions,c.size,c.file_key IS NOT NULL AS stored,c.review,c.reason,c.moment_feedback,json_extract(c.signals,'$.evidence') AS evidence,(c.edit IS NOT NULL OR c.file_key IS NOT NULL) AS editable,c.edit IS NULL AS legacy,c.post_caption,c.caption_source,c.source_key IS NOT NULL AS source_stored,c.render_state,c.render_error,c.rendered_at,c.edit_rev,c.thumb_rev,json_extract(c.signals,'$.score') AS score,s.name AS streamer,(SELECT json_group_object(p.account_id,p.state) FROM posts p WHERE p.clip_id=c.id AND p.round=(SELECT MAX(q.round) FROM posts q WHERE q.clip_id=p.clip_id AND q.account_id=p.account_id)) AS targets,(SELECT json_group_array(json_array(p.platform,p.views)) FROM posts p WHERE p.clip_id=c.id AND p.state='published' AND p.views IS NOT NULL) AS measured FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner";
+const CLIPS_SQL="SELECT c.id,c.streamer_id,c.created_at,c.duration,c.captions,c.size,c.file_key IS NOT NULL AS stored,c.review,c.reason,c.moment_feedback,json_extract(c.signals,'$.evidence') AS evidence,json_extract(c.signals,'$.rating') AS moment_rating,(c.edit IS NOT NULL OR c.file_key IS NOT NULL) AS editable,c.edit IS NULL AS legacy,c.post_caption,c.caption_source,c.source_key IS NOT NULL AS source_stored,c.render_state,c.render_error,c.rendered_at,c.edit_rev,c.thumb_rev,json_extract(c.signals,'$.score') AS score,s.name AS streamer,(SELECT json_group_object(p.account_id,p.state) FROM posts p WHERE p.clip_id=c.id AND p.round=(SELECT MAX(q.round) FROM posts q WHERE q.clip_id=p.clip_id AND q.account_id=p.account_id)) AS targets,(SELECT json_group_array(json_array(p.platform,p.views)) FROM posts p WHERE p.clip_id=c.id AND p.state='published' AND p.views IS NOT NULL) AS measured FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner";
 // Each streamer's view profile (streamers.learned.views, lib/insights.mjs), by streamer id, for the score below.
 type ViewProfile={median:number;platforms:Record<string,number>;reasons:Record<string,{lift:number;n:number}>};
 const viewProfiles=(rows:Record<string,unknown>[])=>new Map(rows.map(r=>[String(r.id),(parse(r.learned as string|null) as {views?:ViewProfile}|null)?.views] as const).filter((e):e is readonly [string,ViewProfile]=>!!e[1]));
@@ -719,6 +720,15 @@ export async function POST(request:Request){
    await db.batch([db.prepare("UPDATE posts SET state='queued',attempts=0,error=NULL,container_id=NULL,next_attempt_at=?,updated_at=? WHERE id=? AND owner=?").bind(iso,iso,payload.id,owner),
     db.prepare("DELETE FROM clip_translations WHERE clip_id=? AND owner=? AND state='failed'").bind(post.clip_id,owner)]);
    return Response.json({ok:true,message:"Post queued again."});
+  }
+  if(payload.action==="retryPosts"){
+   const ids=[...new Set(payload.ids)];
+   const [,posts]=await db.batch([
+    db.prepare("DELETE FROM clip_translations WHERE owner=? AND state='failed' AND clip_id IN (SELECT clip_id FROM posts WHERE owner=? AND id IN (SELECT value FROM json_each(?)))").bind(owner,owner,JSON.stringify(ids)),
+    db.prepare("UPDATE posts SET state='queued',attempts=0,error=NULL,container_id=NULL,next_attempt_at=?,updated_at=? WHERE owner=? AND state='failed' AND id IN (SELECT value FROM json_each(?))").bind(iso,iso,owner,JSON.stringify(ids)),
+   ]);
+   const retried=posts.meta.changes??0;
+   return Response.json({ok:true,message:retried?"Queued "+retried+" failed post"+(retried===1?"":"s")+" for retry.":"No failed posts needed retrying."});
   }
   if(payload.action==="addZernioKey"){
    if(!env.TOKEN_KEY)return Response.json({error:"This site can't store keys yet (TOKEN_KEY is missing; see DEPLOY.md)."},{status:409});

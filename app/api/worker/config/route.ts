@@ -14,6 +14,11 @@ export async function GET(request:Request){
  try{
   const db=database(),owner=await workerOwner(request,db);
   if(!owner)return Response.json({error:"Invalid worker token."},{status:401});
+  const heartbeatNow=new Date(),heartbeatIso=heartbeatNow.toISOString(),previousHeartbeat=await db.prepare("SELECT last_seen FROM worker_tokens WHERE owner=?").bind(owner).first<{last_seen:string|null}>();
+  if(previousHeartbeat?.last_seen&&heartbeatNow.getTime()-Date.parse(previousHeartbeat.last_seen)>180_000){
+   const gapMessage="Worker connection gap: last check-in was "+new Date(previousHeartbeat.last_seen).toLocaleString("en-GB",{timeZone:"UTC"})+" UTC. Live streams may not have been captured during this time.";
+   await db.prepare("INSERT INTO events (id,owner,message,created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM worker_tokens WHERE owner=? AND last_seen=?) AND NOT EXISTS (SELECT 1 FROM events WHERE owner=? AND message=?)").bind(crypto.randomUUID(),owner,gapMessage,heartbeatIso,owner,previousHeartbeat.last_seen,owner,gapMessage).run();
+  }
   const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac,acCancelled]=await Promise.all([
    db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds,clip_duration,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null;clip_duration:number|null;output_quality:string|null;moment_preset:string|null;moment_sensitivity:number|null;clip_cooldown_seconds:number|null;lead_in_seconds:number|null;tail_out_seconds:number|null}>(),
    db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds FROM preferences WHERE owner=?").bind(owner).first(),
@@ -21,7 +26,7 @@ export async function GET(request:Request){
    // signals: the source's loudness, for jump cuts and punch-in zooms.
    db.prepare("SELECT id,streamer_id,edit,edit_rev,transcript,source_meta,signals FROM clips WHERE owner=? AND render_state='queued' AND edit IS NOT NULL ORDER BY coalesce(rendered_at,created_at) LIMIT 5").bind(owner).all<{id:string;streamer_id:string;edit:string;edit_rev:number;transcript:string|null;source_meta:string|null;signals:string|null}>(),
    // Checking in; restart_at: a restart asked for from Settings → This PC, done by the worker once it is idle.
-   db.prepare("UPDATE worker_tokens SET last_seen=? WHERE owner=? RETURNING restart_at,restart_now,power").bind(new Date().toISOString(),owner).first<{restart_at:string|null;restart_now:number|null;power:string|null}>(),
+   db.prepare("UPDATE worker_tokens SET last_seen=? WHERE owner=? RETURNING restart_at,restart_now,power").bind(heartbeatIso,owner).first<{restart_at:string|null;restart_now:number|null;power:string|null}>(),
    // Split-screen background videos the worker may download (GET /api/worker/backgrounds/<id>).
    db.prepare("SELECT id,name,size,duration,content_type FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all<{id:string;name:string;size:number;duration:number|null;content_type:string}>(),
    // Recordings the dashboard still has (the worker deletes its copies of the rest), videos waiting to be imported

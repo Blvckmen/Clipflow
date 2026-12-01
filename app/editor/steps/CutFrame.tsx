@@ -9,14 +9,18 @@ import { BoxPicker } from "../BoxPicker";
 import { boxesOf, setBox, withStartingBoxes } from "../boxes";
 import { backgroundChoice, secs, type BgClip, type BgVideo } from "../backgrounds";
 import { clamp, fmt, type Aspect, type Bundle, type CamBox, type Edit, type Facecam, type Frame, type Split, type Tools } from "../types";
+import { outputQualityLabels, type OutputQuality } from "../../../lib/clipflow";
 
 // The layouts that stack pictures, which a landscape clip has no room for.
 export const STACKED: string[] = ["split", "cam", "duo", "duostack", "squad"];
 
-export function CutFrame({ bundle, edit, tools, video, time, setTrim, backgrounds, bgClips }: {
-  bundle: Bundle; edit: Edit; tools: Tools; video: RefObject<HTMLVideoElement | null>; time: number; setTrim: (which: "start" | "end", t: number) => void; backgrounds: BgVideo[]; bgClips: BgClip[];
+export function CutFrame({ bundle, edit, tools, video, time, setTrim, backgrounds, bgClips, outputQuality="standard" }: {
+  bundle: Bundle; edit: Edit; tools: Tools; video: RefObject<HTMLVideoElement | null>; time: number; setTrim: (which: "start" | "end", t: number) => void; backgrounds: BgVideo[]; bgClips: BgClip[]; outputQuality?:OutputQuality;
 }) {
   const { change, set, setSplit } = tools, aspect = (edit.frame.aspect ?? "9:16") as Aspect;
+  const baseSize=({"9:16":[720,1280],"4:5":[864,1080],"1:1":[960,960],"16:9":[1280,720]} as Record<Aspect,[number,number]>)[aspect];
+  const highSize=({"9:16":[1080,1920],"4:5":[1080,1350],"1:1":[1080,1080],"16:9":[1920,1080]} as Record<Aspect,[number,number]>)[aspect];
+  const resolutionText=outputQuality==="high"?highSize[0]+" × "+highSize[1]:outputQuality==="auto"?"source-aware, up to "+highSize[0]+" × "+highSize[1]:baseSize[0]+" × "+baseSize[1];
   const bg = backgroundChoice(edit, backgrounds, bgClips);
   return <>
     <div className="trim-row">
@@ -24,12 +28,13 @@ export function CutFrame({ bundle, edit, tools, video, time, setTrim, background
       <span className="trim-readout">{fmt(edit.trim.start)} – {fmt(edit.trim.end)}</span>
       <button type="button" className="secondary" title="End the clip here (O)" onClick={() => setTrim("end", time)}>End here<ArrowRightToLine size={15} /></button>
     </div>
+    <label className="wide">Preview for<select value={aspect} onChange={ev=>change("frame-aspect",e=>{const frame={...e.frame,aspect:ev.target.value as Aspect},flat=!stacks(frame)&&STACKED.includes(e.frame.mode);return {...e,frame:flat?{...frame,mode:"blur"}:frame,captions:flat?{...e.captions,y:0.72}:e.captions};})}><option value="9:16">TikTok, Reels and Shorts · 9:16</option><option value="4:5">Instagram and Facebook feed · 4:5</option><option value="1:1">Square posts · 1:1</option><option value="16:9">YouTube and X · 16:9</option></select><small>The canvas below shows this layout. Render resolution: {resolutionText} ({outputQualityLabels[outputQuality]}).</small></label>
     <label className="wide">Shape<div className="segmented aspect-picker">{(Object.keys(ASPECTS) as Aspect[]).map(a => <button key={a} type="button" className={aspect === a ? "active" : ""} title={ASPECT_LABELS[a]} onClick={() => change("frame-aspect", e => {
       // A landscape clip can't stack two pictures: split screen and facecam-on-top become the blurred fill there.
       const frame = { ...e.frame, aspect: a }, flat = !stacks(frame) && STACKED.includes(e.frame.mode);
       return { ...e, frame: flat ? { ...frame, mode: "blur" } : frame, captions: flat ? { ...e.captions, y: 0.72 } : e.captions };
     })}><span className={"aspect-icon a" + a.replace(":", "x")} aria-hidden />{a}</button>)}</div>
-      <small>{aspect === "9:16" ? "TikTok, Reels and Shorts." : aspect === "16:9" ? "YouTube videos and X." : "Instagram and Facebook feeds."}</small></label>
+      <small>{aspect === "9:16" ? "TikTok, Reels and Shorts." : aspect === "16:9" ? "YouTube videos and X." : "Instagram and Facebook feeds."} Base canvas: {baseSize[0]} × {baseSize[1]}.</small></label>
     <TemplateGallery video={video} frame={edit.frame} face={bundle.source.face ?? null} active={templateOf(edit.frame)} onPick={t => change("frame-mode", e => {
       const m = t.mode as Frame["mode"];
       const facecam = { ...DEFAULT_FACECAM, ...e.frame.facecam, ...("facecam" in t ? t.facecam : {}) } as Facecam;

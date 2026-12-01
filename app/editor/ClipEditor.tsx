@@ -14,12 +14,13 @@ import { Extras } from "./steps/Extras";
 import { Review } from "./steps/Review";
 import { backgroundChoice, type BgClip, type BgVideo } from "./backgrounds";
 import { STEPS, clamp, type Bundle, type Change, type Edit, type Split, type Step, type Tools, type Word } from "./types";
+import type { OutputQuality } from "../../lib/clipflow";
 
 export type { Edit } from "./types";
 const TIMELINE_KEY = "clipflow.editor.timeline";
 
 // `onCopied`: a copy of this clip was made (Make a copy); the workspace opens it.
-export default function ClipEditor({ clipId, onClose, onSaved, onCopied }: { clipId: string; onClose: () => void; onSaved: (message: string) => void; onCopied?: (id: string, message: string) => void }) {
+export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQuality="standard" }: { clipId: string; onClose: () => void; onSaved: (message: string) => void; onCopied?: (id: string, message: string) => void; outputQuality?:OutputQuality }) {
   const [bundle, setBundle] = useState<Bundle | null>(null), [error, setError] = useState(""), [saving, setSaving] = useState(false), [copying, setCopying] = useState(false);
   const [edit, setEditState] = useState<Edit | null>(null), [past, setPast] = useState<Edit[]>([]), [future, setFuture] = useState<Edit[]>([]);
   const [step, setStep] = useState<Step>("cut"), [panel, setPanel] = useState<TextPanel>("subtitles"), [time, setTime] = useState(0), [saveStyle, setSaveStyle] = useState(false), [restored, setRestored] = useState<number | null>(null);
@@ -163,7 +164,7 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied }: { cli
       <Stage bundle={bundle} edit={edit} editRef={editRef} change={change} video={video} cues={cueList} chat={chatList} tl={tl} placing={placing} bgPreview={bg.preview} bgIsImage={bg.previewIsImage} hasBackgrounds={backgrounds.length > 0} onTime={setTime} />
       <section className="editor-panel">
         <div className="editor-controls">
-          {step === "cut" && <CutFrame bundle={bundle} edit={edit} tools={tools} video={video} time={time} setTrim={setTrim} backgrounds={backgrounds} bgClips={bgClips} />}
+          {step === "cut" && <CutFrame bundle={bundle} edit={edit} tools={tools} video={video} time={time} setTrim={setTrim} backgrounds={backgrounds} bgClips={bgClips} outputQuality={outputQuality} />}
           {step === "text" && <Text bundle={bundle} edit={edit} tools={tools} words={words} time={time} seek={seek} tl={tl} panel={panel} setPanel={setPanel} video={video} />}
           {step === "extras" && <Extras bundle={bundle} edit={edit} tools={tools} words={words} tl={tl} />}
           {step === "review" && <Review bundle={bundle} dirty={dirty} onRestore={restore} saveStyle={saveStyle} setSaveStyle={setSaveStyle} onCopy={onCopied ? () => void makeCopy() : undefined} copying={copying} />}
