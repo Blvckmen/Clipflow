@@ -4,6 +4,7 @@ import { database } from "../../../../../db/raw";
 import { connectionFor, connections } from "../../../../../lib/zernio-keys";
 import { limitReached } from "../../../../../lib/billing";
 import { connectUrl, defaultProfile, VIDEO_PLATFORMS, ZernioError } from "../../../../../lib/zernio";
+import { randomToken } from "../../../../../lib/app-auth.mjs";
 export const dynamic="force-dynamic";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Starts connecting a social account: the browser goes to the platform's own sign-in (through Zernio) and comes
@@ -24,12 +25,12 @@ export async function GET(request:Request){
  const config=await (wanted?connectionFor(env,db,user.userId,wanted):connections(env,db,user.userId).then(all=>all[0]??null)).catch(()=>null);
  if(!config)return back(wanted?"That Zernio key is no longer in your workspace.":"Add a Zernio API key under Connections first.");
  try{
-  const authUrl=await connectUrl(config,platform,await defaultProfile(config),origin+"/api/connections/zernio/callback");
-  // Which key and streamer travel in a short-lived cookie; the callback checks both belong to this user.
+  // A one-time nonce binds Zernio's redirect back to this browser and login attempt.
   const streamer=url.searchParams.get("streamer");
-  const cookie=(streamer&&UUID.test(streamer)?streamer:"-")+"."+(config.keyId??"-");
+  const state=randomToken(),cookie=state+"."+(streamer&&UUID.test(streamer)?streamer:"-")+"."+(config.keyId??"-");
+  const redirect=new URL("/api/connections/zernio/callback",origin);redirect.searchParams.set("state",state);
   return new Response(null,{status:302,headers:{
-   Location:authUrl,
+   Location:await connectUrl(config,platform,await defaultProfile(config),redirect.toString()),
    "Set-Cookie":"zn_connect="+cookie+"; Path=/api/connections/zernio; Max-Age=900; HttpOnly; Secure; SameSite=Lax",
    "Cache-Control":"no-store",
   }});

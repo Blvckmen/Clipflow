@@ -4,17 +4,19 @@ import { database } from "../../../../../db/raw";
 import { connectionFor, connections } from "../../../../../lib/zernio-keys";
 import { VIDEO_PLATFORMS } from "../../../../../lib/zernio";
 import { syncZernioAccounts } from "../../../../../lib/zernio-sync";
+import { isToken } from "../../../../../lib/app-auth.mjs";
 export const dynamic="force-dynamic";
 // Where Zernio sends the browser after a platform sign-in: ?connected=<platform>&accountId=..&username=.. or
 // ?error=..&platform=... Nothing in the query is trusted: accounts are read back from Zernio with the workspace's
 // own key, so a forged link can only re-sync the user's own accounts.
 export async function GET(request:Request){
  const url=new URL(request.url),origin=url.origin,q=url.searchParams;
- const [streamer,keyId]=(/(?:^|;\s*)zn_connect=([^;]+)/.exec(request.headers.get("cookie")??"")?.[1]??"").split(".");
+ const [state,streamer,keyId]=(/(?:^|;\s*)zn_connect=([^;]+)/.exec(request.headers.get("cookie")??"")?.[1]??"").split(".");
  const clear="zn_connect=; Path=/api/connections/zernio; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
  const back=(query:string)=>new Response(null,{status:302,headers:{Location:origin+"/?"+query,"Set-Cookie":clear,"Cache-Control":"no-store"}});
  const user=await currentUser();
  if(!user)return back("connect_error="+encodeURIComponent("Sign in before connecting an account."));
+ if(!isToken(state)||q.get("state")!==state)return back("connect_error="+encodeURIComponent("The account connection could not be verified. Please start again."));
  const name=VIDEO_PLATFORMS[q.get("platform")??q.get("connected")??""]??"the account";
  if(q.get("error"))return back("connect_error="+encodeURIComponent((q.get("error_message")||"Connecting "+name+" was cancelled or refused.").slice(0,200)));
  const db=database(),owner=user.userId;
