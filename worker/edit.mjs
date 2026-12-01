@@ -16,7 +16,7 @@ export const W = 720, H = 1280;
 export const ASPECTS = { "9:16": [720, 1280], "4:5": [864, 1080], "1:1": [960, 960], "16:9": [1280, 720] };
 export const ASPECT_LABELS = { "9:16": "Portrait 9:16", "4:5": "Portrait 4:5", "1:1": "Square 1:1", "16:9": "Landscape 16:9" };
 // The output size of a clip with this frame.
-export const canvas = frame => { const [w, h] = ASPECTS[frame?.aspect] ?? ASPECTS["9:16"]; return { W: w, H: h }; };
+export const canvas = frame => { const [w, h] = ASPECTS[frame?.aspect] ?? ASPECTS["9:16"], scale = Number(frame?._renderScale) || 1; return { W: Math.max(2, 2 * Math.round(w * scale / 2)), H: Math.max(2, 2 * Math.round(h * scale / 2)) }; };
 // Split screen and facecam-on-top stack two pictures, so they need a frame at least as tall as it is wide.
 export const stacks = frame => { const c = canvas(frame); return c.H >= c.W; };
 export const FONTS = ["Arial", "Impact", "Verdana", "Trebuchet MS", "Georgia", "Comic Sans MS", "DejaVu Sans"];
@@ -154,8 +154,8 @@ export function hookLines(edit) {
 export const alignedX = (align, cx, wrap, total) => align === "left" ? cx - wrap / 2 : align === "right" ? cx + wrap / 2 - total : cx - total / 2;
 // The hook's anchor in pixels and the side margins that give it the same wrap width either side of its centre.
 export function hookPlacement(edit) {
-  const { W, H } = canvas(edit.frame), h = { ...HOOK_DEFAULT, ...edit.hook };
-  const x = Math.round(h.x * W), margin = Math.round(W / 2 - Math.min(x, W - x) + 60);
+  const { W, H } = canvas(edit.frame), scale = Number(edit.frame?._renderScale) || 1, h = { ...HOOK_DEFAULT, ...edit.hook };
+  const x = Math.round(h.x * W), margin = Math.round(W / 2 - Math.min(x, W - x) + 60 * scale);
   return { x, y: Math.round(h.y * H), size: h.size, margin, wrap: W - 2 * margin };
 }
 export function hookOutlineColor(text) {
@@ -593,22 +593,23 @@ export function chatWindows(messages, edit) {
 // `tl` (see timeline) moves every caption to its time in the finished clip, after any jump cuts.
 // `messages`: the clip's chat (signals.messages), drawn when edit.chat.on.
 export function buildAss(edit, words, tl = plain(edit), messages = []) {
-  const { W, H } = canvas(edit.frame), c = edit.captions, len = tl.length, y = Math.round(c.y * H), at = tl.toClip, hp = hookPlacement(edit), hk = hookLook(edit);
+  const { W, H } = canvas(edit.frame), scale = Number(edit.frame?._renderScale) || 1, c = edit.captions, len = tl.length, y = Math.round(c.y * H), at = tl.toClip, hp = hookPlacement(edit), hk = hookLook(edit);
   const stamp = t => clock(at(t));
   const boxStyle = c.box ? { border: 3, outline: Math.max(8, Math.round(c.size * 0.22)), outlineColor: assColor(c.boxColor) } : { border: 1, outline: c.outline, outlineColor: assColor(c.outlineColor) };
   const lines = [
     "[Script Info]", "ScriptType: v4.00+", "PlayResX: " + W, "PlayResY: " + H, "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Cap,${c.font},${c.size},${assColor(c.color)},${assColor(c.highlight)},${boxStyle.outlineColor},${assColor("#000000", 0x80)},${c.bold === false ? 0 : -1},${c.italic ? -1 : 0},0,0,100,100,0,0,${boxStyle.border},${boxStyle.outline},${c.shadow ?? 0},5,40,40,0,1`,
-    `Style: Chat,Arial,${CHAT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,0,1,40,40,0,1`,
+    `Style: Cap,${c.font},${c.size},${assColor(c.color)},${assColor(c.highlight)},${boxStyle.outlineColor},${assColor("#000000", 0x80)},${c.bold === false ? 0 : -1},${c.italic ? -1 : 0},0,0,100,100,0,0,${boxStyle.border},${boxStyle.outline},${c.shadow ?? 0},5,${Math.round(40 * scale)},${Math.round(40 * scale)},0,1`,
+    `Style: Chat,Arial,${Math.round(CHAT_SIZE * scale)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${Math.round(3 * scale)},0,1,${Math.round(40 * scale)},${Math.round(40 * scale)},0,1`,
     edit.hook.bg
       ? `Style: Hook,${hk.font},${hp.size},${assColor(edit.hook.color)},${assColor(edit.hook.color)},${assColor(edit.hook.bg)},${assColor("#000000", 0x80)},${hk.bold ? -1 : 0},${hk.italic ? -1 : 0},0,0,100,100,0,0,3,${Math.round(hp.size * 14 / 52)},${hk.shadow},8,60,60,0,1`
       : `Style: Hook,${hk.font},${hp.size},${assColor(edit.hook.color)},${assColor(edit.hook.color)},${assColor(hookOutlineColor(edit.hook.color))},${assColor("#000000", 0x80)},${hk.bold ? -1 : 0},${hk.italic ? -1 : 0},0,0,100,100,0,0,1,${Math.max(3, Math.round(hp.size * HOOK_OUTLINE / 52))},${hk.shadow},8,60,60,0,1`,
     "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
   // Left or right aligned subtitles sit against the style's 40-pixel margins, lines lined up on that side.
-  const pos = c.align === "left" ? "{\\an4\\pos(40," + y + ")}" : c.align === "right" ? "{\\an6\\pos(" + (W - 40) + "," + y + ")}" : "{\\an5\\pos(" + W / 2 + "," + y + ")}";
+  const margin = Math.round(40 * scale);
+  const pos = c.align === "left" ? "{\\an4\\pos(" + margin + "," + y + ")}" : c.align === "right" ? "{\\an6\\pos(" + (W - margin) + "," + y + ")}" : "{\\an5\\pos(" + W / 2 + "," + y + ")}";
   const hl = "{\\c" + assColor(c.highlight) + "}", base = "{\\c" + assColor(c.color) + "}";
   // A keyword: its own colour (the karaoke highlight while it's spoken) and KEYWORD_SCALE bigger.
   const big = "\\fscx" + Math.round(KEYWORD_SCALE * 100) + "\\fscy" + Math.round(KEYWORD_SCALE * 100);
@@ -636,7 +637,7 @@ export function buildAss(edit, words, tl = plain(edit), messages = []) {
   for (const w of chatWindows(messages, edit)) {
     if (at(w.end - t0) - at(w.start - t0) < 0.05) continue;
     const body = w.lines.map(l => "{\\c" + assColor(l.color) + "}" + esc(l.name) + "{\\c&H00FFFFFF&}: " + esc(l.text)).join("\\N");
-    lines.push("Dialogue: 0," + stamp(w.start - t0) + "," + stamp(w.end - t0) + ",Chat,,0,0,0,,{\\an1\\pos(40," + Math.round(edit.chat.y * H) + ")\\q2}" + body);
+    lines.push("Dialogue: 0," + stamp(w.start - t0) + "," + stamp(w.end - t0) + ",Chat,,0,0,0,,{\\an1\\pos(" + margin + "," + Math.round(edit.chat.y * H) + ")\\q2}" + body);
   }
   // The hook's times are already in the finished clip.
   // A left or right aligned hook lines up on that side of its wrap area (the same width either side of hook.x).
@@ -743,7 +744,8 @@ export function filterGraph(edit, { width, height }, subtitles, { background = f
   if (subtitles && emoji != null) { parts.push(`[${last}][${emoji}:v]overlay=0:0:eof_action=pass[ve]`); last = "ve"; }
   if (edit.progress.on) {
     const len = fmt(tl.length);
-    parts.push(`color=c=${hex6(edit.progress.color)}:s=${W}x10:r=30[bar]`, `[${last}][bar]overlay=x='-w+w*t/${len}':y=main_h-10:eval=frame:shortest=1[v2]`);
+    const barHeight = Math.round(10 * (Number(edit.frame?._renderScale) || 1));
+    parts.push(`color=c=${hex6(edit.progress.color)}:s=${W}x${barHeight}:r=30[bar]`, `[${last}][bar]overlay=x='-w+w*t/${len}':y=main_h-${barHeight}:eval=frame:shortest=1[v2]`);
     last = "v2";
   }
   parts.push(`[${last}]format=yuv420p,setsar=1[vout]`);

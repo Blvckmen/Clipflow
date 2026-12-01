@@ -106,7 +106,7 @@ export function sourceSignals(energy,chat,from,to) {
 // the editor, and fills in the webcam box when the clip's look uses a facecam layout and has none yet.
 // `rater(texts)` (rateMoments in writer.mjs) scores candidate moments by what was said in them, 0..10 each; with it and
 // a transcript, the clip is the candidate that's best on loudness, chat and what was said together.
-export async function processWindow(raw,{settings,text=null,style,focusFrom=0,focusTo=Infinity,chat=[],background=null,exact=false,hint="",writer=null,rater=null,findFacecam=null,messages=[],chatWeight=0.5,minRating=null,onStep=null,autoHooks=process.env.AUTO_HOOKS!=="false"},dir,signal) {
+export async function processWindow(raw,{settings,text=null,style,outputQuality="standard",focusFrom=0,focusTo=Infinity,chat=[],background=null,exact=false,hint="",writer=null,rater=null,findFacecam=null,messages=[],chatWeight=0.5,minRating=null,onStep=null,autoHooks=process.env.AUTO_HOOKS!=="false"},dir,signal) {
   const source=join(dir,"source.mp4"), energyFile=join(dir,"energy.json"), wordsFile=join(dir,"words.json");
   await mkdir(dir,{recursive:true});
   try {
@@ -201,7 +201,7 @@ export async function processWindow(raw,{settings,text=null,style,focusFrom=0,fo
     const chatLift=chat.some(v=>v>0)?lift(chat,start,end):null,loudLift=lift(energy,start,end);
     const signals={...sourceSignals(energy,chat,from,to),messages:sourceMessages(messages,from,to),...(Number.isFinite(rating)&&{rating}),...(chatLift!==null&&{chatLift}),...(loudLift!==null&&{loudLift})};
     took("framing");
-    const rendered=await renderClip(source,{edit,words,width:info.width,height:info.height,background:bg,energy:signals.energy,messages:signals.messages},join(dir,"clip.mp4"),signal);
+    const rendered=await renderClip(source,{edit,words,width:info.width,height:info.height,background:bg,energy:signals.energy,messages:signals.messages,quality:outputQuality},join(dir,"clip.mp4"),signal);
     const sourceBytes=await readFile(source);
     const meta={edit,words,...(ai?.caption&&{postCaption:ai.caption}),signals,source:{width:info.width,height:info.height,duration:Math.round((info.duration||to-from)*100)/100,face,content},sourceSha:clipHash(sourceBytes),sourceSize:sourceBytes.length};
     await writeFile(join(dir,"meta.json"),JSON.stringify(meta));

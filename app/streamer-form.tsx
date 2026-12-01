@@ -3,13 +3,13 @@
 // which accounts post them, and whether its clips get transcription, subtitles and an automatic hook.
 import { useState, type ReactNode } from "react";
 import { Check, Loader2 } from "lucide-react";
-import { captureModes, publishModes } from "../lib/clipflow";
+import { captureModes, publishModes, outputQualityLabels, type OutputQuality } from "../lib/clipflow";
 import { DEFAULT_CREDIT, applyRules, parseBrief, readRules } from "../lib/posting-rules.mjs";
 import { StreamerViewerClips, type ViewerClipsOwn, type ViewerClipsWs } from "./viewer-clips";
 
 type Rules = { credit: boolean; creditText: string; label: string; hashtags: string[]; mentions: string[]; minSeconds: number | null; maxSeconds: number | null; brief: string };
-type Streamer = { id: string; name: string; url: string; status: string; accounts: string[]; capture_mode?: string; publish_mode?: string | null; clip_text?: string | null; posting_rules?: unknown; platform?: string; viewer_clips?: ViewerClipsOwn; daily_limit?: number | null; interval_seconds?: number | null };
-export type StreamerChanges = { name: string; url: string; status: string; accounts: string[]; captureMode: string; publishMode: string; clipText: ClipText; postingRules: Rules; viewerClips?: ViewerClipsOwn; dailyLimit: number | null; intervalSeconds: number | null };
+type Streamer = { id: string; name: string; url: string; status: string; accounts: string[]; capture_mode?: string; publish_mode?: string | null; clip_text?: string | null; posting_rules?: unknown; platform?: string; viewer_clips?: ViewerClipsOwn; daily_limit?: number | null; interval_seconds?: number | null; outputQuality?: OutputQuality | null };
+export type StreamerChanges = { name: string; url: string; status: string; accounts: string[]; captureMode: string; publishMode: string; clipText: ClipText; postingRules: Rules; viewerClips?: ViewerClipsOwn; dailyLimit: number | null; intervalSeconds: number | null; outputQuality: OutputQuality | null };
 export type ClipText = { transcribe?: boolean; subtitles?: boolean; hook?: boolean };
 type Choice = "workspace" | "on" | "off";
 const TEXT_KEYS = ["transcribe", "subtitles", "hook"] as const;
@@ -90,9 +90,10 @@ export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, works
   // Empty follows Settings → Daily limit.
   const [limit, setLimit] = useState<number | null>(streamer.daily_limit ?? null);
   const [interval, setInterval] = useState<number | null>(streamer.interval_seconds ?? null);
+  const [quality, setQuality] = useState<OutputQuality | null>(streamer.outputQuality ?? null);
   const twitch = /^https:\/\/(www\.)?twitch\.tv\//i.test(url.trim());
   const moved = url.trim() !== streamer.url;
-  return <form className="form-body" onSubmit={e => { e.preventDefault(); onSave({ name: name.trim(), url: url.trim(), status, accounts, captureMode: mode, publishMode: publish, clipText, postingRules: rules, dailyLimit: limit, intervalSeconds: interval, ...(twitch && { viewerClips: viewer }) }); }}>
+  return <form className="form-body" onSubmit={e => { e.preventDefault(); onSave({ name: name.trim(), url: url.trim(), status, accounts, captureMode: mode, publishMode: publish, clipText, postingRules: rules, dailyLimit: limit, intervalSeconds: interval, outputQuality: quality, ...(twitch && { viewerClips: viewer }) }); }}>
     <label>Display name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
     <label>Channel URL<input type="url" required value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.twitch.tv/channel" />
       <small>{moved ? "Changing it follows a different channel from the next check. Clips already captured stay with this streamer." : "Twitch, YouTube, Kick or TikTok LIVE."}</small></label>
@@ -106,6 +107,7 @@ export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, works
     <label>Daily clip limit<input type="number" min={1} max={100} placeholder={"Workspace setting (" + workspaceLimit + ")"} value={limit ?? ""} onChange={e => setLimit(e.target.value === "" ? null : Math.max(1, Math.min(100, Math.round(Number(e.target.value)))))} />
       <small>Most clips a day from this streamer (resets at midnight UTC). Leave empty to use Settings → Daily limit. Viewers&apos; Twitch clips have their own limit.</small></label>
     <label>Timestamp clips every<select value={interval ?? ""} onChange={e => setInterval(e.target.value === "" ? null : Number(e.target.value))}><option value="">Workspace setting</option><option value="0">Off</option>{[5,10,15,30,60].map(n=><option value={n} key={n}>{n} seconds</option>)}</select><small>Add a normal-length clip centered on a stream timestamp at this cadence. Leave on Workspace setting to follow Settings → Finding moments.</small></label>
+    <label>Video quality<select value={quality ?? ""} onChange={e => setQuality(e.target.value ? e.target.value as OutputQuality : null)}><option value="">Workspace setting (Standard)</option>{Object.entries(outputQualityLabels).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select><small>Choose this channel&apos;s finished-clip quality, or leave it on the workspace setting.</small></label>
     <PublishModeField value={publish} onChange={setPublish} ws={workspaceMode} />
     <ClipTextFields value={text} onChange={setText} ws={workspaceText} />
     {twitch && <StreamerViewerClips value={viewer} onChange={setViewer} ws={workspaceViewer} />}

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { bucket, database, translationKey } from "../../../../../../db/raw";
 import { workerOwner } from "../../../../../../lib/worker-auth";
-const MAX_BYTES=32*1024*1024;
+const MAX_BYTES=64*1024*1024;
 const sha256=async(bytes:ArrayBuffer)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const LANG=/^(es|pt|fr)$/;
 type Row={rev:number;state:string;file_key:string|null};

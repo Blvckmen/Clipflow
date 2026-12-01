@@ -15,11 +15,11 @@ export async function GET(request:Request){
   const db=database(),owner=await workerOwner(request,db);
   if(!owner)return Response.json({error:"Invalid worker token."},{status:401});
   const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac,acCancelled]=await Promise.all([
-   db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null}>(),
-   db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused FROM preferences WHERE owner=?").bind(owner).first(),
+   db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds,output_quality FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null;output_quality:string|null}>(),
+   db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused,output_quality FROM preferences WHERE owner=?").bind(owner).first(),
    // Edits saved in the dashboard that still need rendering, oldest request first.
    // signals: the source's loudness, for jump cuts and punch-in zooms.
-   db.prepare("SELECT id,edit,edit_rev,transcript,source_meta,signals FROM clips WHERE owner=? AND render_state='queued' AND edit IS NOT NULL ORDER BY coalesce(rendered_at,created_at) LIMIT 5").bind(owner).all<{id:string;edit:string;edit_rev:number;transcript:string|null;source_meta:string|null;signals:string|null}>(),
+   db.prepare("SELECT id,streamer_id,edit,edit_rev,transcript,source_meta,signals FROM clips WHERE owner=? AND render_state='queued' AND edit IS NOT NULL ORDER BY coalesce(rendered_at,created_at) LIMIT 5").bind(owner).all<{id:string;streamer_id:string;edit:string;edit_rev:number;transcript:string|null;source_meta:string|null;signals:string|null}>(),
    // Checking in; restart_at: a restart asked for from Settings → This PC, done by the worker once it is idle.
    db.prepare("UPDATE worker_tokens SET last_seen=? WHERE owner=? RETURNING restart_at,restart_now,power").bind(new Date().toISOString(),owner).first<{restart_at:string|null;restart_now:number|null;power:string|null}>(),
    // Split-screen background videos the worker may download (GET /api/worker/backgrounds/<id>).
@@ -28,7 +28,7 @@ export async function GET(request:Request){
    // (read in the same pass), and clips asked for from them.
    db.prepare("SELECT id,streamer_id,state,source_url FROM recordings WHERE owner=? ORDER BY started_at DESC LIMIT 2000").bind(owner).all<{id:string;streamer_id:string;state:string;source_url:string|null}>(),
    db.prepare("SELECT id,recording_id,kind,start,end,count FROM recording_requests WHERE owner=? AND state IN ('queued','working') ORDER BY created_at LIMIT 50").bind(owner).all<{id:string;recording_id:string;kind:string;start:number|null;end:number|null;count:number|null}>(),
-   db.prepare("SELECT t.clip_id,t.lang,t.rev,t.source_caption,c.edit,c.transcript,c.source_meta,c.signals,s.name AS streamer FROM clip_translations t INDEXED BY clip_translations_owner_state JOIN clips c ON c.id=t.clip_id LEFT JOIN streamers s ON s.id=c.streamer_id WHERE t.owner=? AND t.state='queued' AND c.edit IS NOT NULL ORDER BY t.created_at LIMIT 3").bind(owner).all<{clip_id:string;lang:string;rev:number;source_caption:string|null;edit:string;transcript:string|null;source_meta:string|null;signals:string|null;streamer:string|null}>(),
+   db.prepare("SELECT t.clip_id,t.lang,t.rev,t.source_caption,c.streamer_id,c.edit,c.transcript,c.source_meta,c.signals,s.name AS streamer FROM clip_translations t INDEXED BY clip_translations_owner_state JOIN clips c ON c.id=t.clip_id LEFT JOIN streamers s ON s.id=c.streamer_id WHERE t.owner=? AND t.state='queued' AND c.edit IS NOT NULL ORDER BY t.created_at LIMIT 3").bind(owner).all<{clip_id:string;lang:string;rev:number;source_caption:string|null;streamer_id:string;edit:string;transcript:string|null;source_meta:string|null;signals:string|null;streamer:string|null}>(),
    // Highlight videos to make (lib/highlights.ts).
    db.prepare("SELECT id,clips FROM highlights INDEXED BY highlights_owner_state WHERE owner=? AND state='queued' ORDER BY created_at LIMIT 2").bind(owner).all<{id:string;clips:string}>(),
    // Viewers' Twitch clips picked in the dashboard ("ask me first") for the worker to make.
@@ -48,7 +48,7 @@ export async function GET(request:Request){
   const control=p?.control??defaults.control,running=control==="running"&&!await automationAllowed(env,db,owner)?"paused":control;
   // streamers is in recording-priority order: the worker gives full capture slots to the first live ones.
   return Response.json({
-   control:running,duration:p?.duration??defaults.duration,dailyLimit:p?.daily_limit??defaults.dailyLimit,intervalSeconds:p?.interval_seconds??defaults.intervalSeconds,captions:p?!!p.captions:defaults.captions,transcribe:p?!!p.transcribe:defaults.transcribe,hooks:p?p.hooks==null||!!p.hooks:defaults.hooks,framing:p?.framing??defaults.framing,
+   control:running,duration:p?.duration??defaults.duration,dailyLimit:p?.daily_limit??defaults.dailyLimit,intervalSeconds:p?.interval_seconds??defaults.intervalSeconds,outputQuality:p?.output_quality??defaults.outputQuality,captions:p?!!p.captions:defaults.captions,transcribe:p?!!p.transcribe:defaults.transcribe,hooks:p?p.hooks==null||!!p.hooks:defaults.hooks,framing:p?.framing??defaults.framing,
    style:parse(p?.style),
    // Settings → This PC; each choice left out follows the worker's .env (worker/core.mjs workerTuning).
    // workerRev: their fingerprint, which the worker reports back once it runs with them (Saved → Applied).
@@ -62,7 +62,7 @@ export async function GET(request:Request){
    // Whether this site lends its Twitch app to workers without one (app/api/worker/twitch).
    twitchApp:!!((env as {TWITCH_CLIENT_ID?:string}).TWITCH_CLIENT_ID&&(env as {TWITCH_CLIENT_SECRET?:string}).TWITCH_CLIENT_SECRET),
    worker:readWorkerSettings(p?.worker_settings),workerRev:workerSettingsRev(readWorkerSettings(p?.worker_settings)),
-   streamers:s.results.map(x=>({id:x.id,url:x.url,status:x.status,style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,...chatWeightOf(x.learned,p?.learn)})),
+   streamers:s.results.map(x=>({id:x.id,url:x.url,status:x.status,style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,outputQuality:x.output_quality??null,...chatWeightOf(x.learned,p?.learn)})),
    liveClipMarks:liveClipMarks.map(x=>({id:x.id,streamerId:x.streamer_id,requestedAt:x.requested_at})),
    recordingDays:(p?.recording_days as number|undefined)??defaults.recordingDays,importClips:(p?.import_clips as number|undefined)??defaults.importClips,viewerClips:readViewerClips(p?.viewer_clips),
    viewerClipPicks:vc.results.map(x=>({id:x.clip_id,streamerId:x.streamer_id,title:x.title,duration:x.duration,views:x.views,createdAt:x.clip_created_at,videoId:x.video_id,vodOffset:x.vod_offset})),clipCommand:(p?.clip_command as string|undefined)??defaults.clipCommand,recordings:rec.results.map(x=>x.id),
@@ -75,8 +75,8 @@ export async function GET(request:Request){
    // Clips to translate for accounts that post in another language (lib/languages.ts): like renders, plus the caption.
    highlights:hl.results.map(x=>({id:x.id,clips:parse(x.clips)??[]})),
    autocuts:ac.results.map(x=>({id:x.id,options:parse(x.options)??{},shots:parse(x.plan)?.shots??[],streamers:parse(x.streamers)??{}})),autocutPaused:!!p?.autocut_paused,autocutCancelled:acCancelled.results.map(x=>x.id),
-   translations:tr.results.map(x=>({id:x.clip_id,lang:x.lang,rev:x.rev,caption:x.source_caption,streamer:x.streamer,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
-   renders:r.results.map(x=>({id:x.id,rev:x.edit_rev,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
+   translations:tr.results.map(x=>({id:x.clip_id,lang:x.lang,rev:x.rev,caption:x.source_caption,streamer:x.streamer,streamerId:x.streamer_id,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
+   renders:r.results.map(x=>({id:x.id,streamerId:x.streamer_id,rev:x.edit_rev,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
   },{headers:{"Cache-Control":"private, no-store"}});
  }catch(error){console.error("Worker config failed",error);return Response.json({error:"Config unavailable."},{status:503});}
 }

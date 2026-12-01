@@ -2,7 +2,7 @@ import { bucket, clipKey, database } from "../../../../../../db/raw";
 import { workerOwner } from "../../../../../../lib/worker-auth";
 import { reviewAlert } from "../../../../../../lib/alerts";
 import { env } from "cloudflare:workers";
-const MAX_BYTES=32*1024*1024;
+const MAX_BYTES=64*1024*1024;
 const sha256=async(bytes:ArrayBuffer)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
 export async function PUT(request:Request,{params}:{params:Promise<{id:string}>}){
  try{

@@ -7,7 +7,7 @@ import { normalizeEdit, normalizeWords } from "../../../../worker/edit.mjs";
 const box=z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),w:z.number().min(0.01).max(1),h:z.number().min(0.01).max(1)});
 const sha=z.string().regex(/^[0-9a-f]{64}$/);
 // Editor material is optional so older workers keep working; their clips just can't be edited.
-const clipSchema=z.object({id:z.string().uuid(),streamerId:z.string().uuid(),createdAt:z.string().datetime(),duration:z.number().int().min(15).max(90),captions:z.boolean(),sha,size:z.number().int().min(1024).max(32*1024*1024),reason:z.enum(["command","chat","audio","interval","marker","best","manual","viewer","crowd","event","autocut"]).optional(),
+const clipSchema=z.object({id:z.string().uuid(),streamerId:z.string().uuid(),createdAt:z.string().datetime(),duration:z.number().int().min(15).max(90),captions:z.boolean(),sha,size:z.number().int().min(1024).max(64*1024*1024),reason:z.enum(["command","chat","audio","interval","marker","best","manual","viewer","crowd","event","autocut"]).optional(),
  edit:z.unknown().optional(),transcript:z.unknown().optional(),
  // A post caption written by the AI writer on the worker (worker/writer.mjs); without it one is made from the transcript.
  postCaption:z.string().trim().min(1).max(2200).optional(),

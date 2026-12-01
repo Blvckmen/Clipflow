@@ -1,5 +1,8 @@
 import { z } from "zod";
 export const destinations=["TikTok","Instagram","YouTube","Facebook","X"] as const;
+export const outputQualities=["standard","high","auto"] as const;
+export type OutputQuality=typeof outputQualities[number];
+export const outputQualityLabels={standard:"Standard (720p)",high:"High (up to 1080p)",auto:"Auto (source-aware)"} as const;
 // The clip templates (worker/edit.mjs TEMPLATES), in gallery order.
 export const framings={cam:"Top split",camBottom:"Bottom split",blur:"Blurred",pip:"Small facecam",circle:"Circle facecam",crop:"Full screen",fit:"Fit",split:"Background video",phone:"Phone stream"} as const;
 // Viewers' Twitch clips: the workspace's per-day cap, freshness and "ask me first" (lib/viewer-clips.mjs).
@@ -24,7 +27,7 @@ export function workerSettingsRev(w:WorkerSettings){
  let h=0x811c9dc5;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
  return h.toString(36);
 }
-export const settingsSchema=z.object({mode:z.enum(["automatic","review"]),duration:z.number().int().min(15).max(90),dailyLimit:z.number().int().min(1).max(100),captions:z.boolean(),framing:z.enum(["blur","crop","fit","split","cam","camBottom","pip","circle","phone"]),destinations:z.array(z.enum(destinations)).max(5).transform(x=>[...new Set(x)]),captionTemplate:z.string().trim().min(1).max(500).optional(),
+export const settingsSchema=z.object({mode:z.enum(["automatic","review"]),duration:z.number().int().min(15).max(90),dailyLimit:z.number().int().min(1).max(100),captions:z.boolean(),framing:z.enum(["blur","crop","fit","split","cam","camBottom","pip","circle","phone"]),destinations:z.array(z.enum(destinations)).max(5).transform(x=>[...new Set(x)]),outputQuality:z.enum(outputQualities).optional(),captionTemplate:z.string().trim().min(1).max(500).optional(),
  // Omitted by older clients: the saved values are kept.
  aiCaptions:z.boolean().optional(),captionNotes:z.string().trim().max(1000).optional(),
  // Whether the worker transcribes clips (Whisper). Off saves time and CPU; captions then need it back on.
@@ -51,7 +54,7 @@ export const settingsSchema=z.object({mode:z.enum(["automatic","review"]),durati
 export const publishModes={workspace:"Use the workspace setting",review:"Review clips first",automatic:"Post to social media directly"} as const;
 export const defaultCaption="{streamer} on {platform} #clips #{platform}";
 // New workspaces review clips before they post (mode "review"); each one can switch to posting directly in Settings.
-export const defaults={mode:"review",duration:45,dailyLimit:5,captions:true,framing:"blur",destinations:[] as string[],control:"paused",captionTemplate:defaultCaption,aiCaptions:true,captionNotes:"",transcribe:true,hooks:true,recordingDays:7,importClips:0,viewerClips:{perDay:2,maxHours:24,ask:false},clipCommand:"mods" as "off"|"mods"|"everyone",intervalSeconds:0,learn:true,weeklyHighlights:false,worker:{} as WorkerSettings};
+export const defaults={mode:"review",duration:45,dailyLimit:5,captions:true,framing:"blur",destinations:[] as string[],control:"paused",outputQuality:"standard" as OutputQuality,captionTemplate:defaultCaption,aiCaptions:true,captionNotes:"",transcribe:true,hooks:true,recordingDays:7,importClips:0,viewerClips:{perDay:2,maxHours:24,ask:false},clipCommand:"mods" as "off"|"mods"|"everyone",intervalSeconds:0,learn:true,weeklyHighlights:false,worker:{} as WorkerSettings};
 export const captureModes={clip:"Clip live",record:"Record the whole stream, clip it afterwards",both:"Clip live and record the whole stream"} as const;
 // Platforms this build can actually publish to once an account is connected.
 export const publishable=["Instagram"] as const;

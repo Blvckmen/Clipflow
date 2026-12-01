@@ -7,6 +7,7 @@ import { availableParallelism, totalmem } from "node:os";
 import { Store, allowed, channelUrl, clipTextFor, dueForProbe, limitFor, plan, queuedClip, retryDelay, stageAfter, clipsInProgress, shownStatus, validateControl, workerTuning } from "./core.mjs";
 // A streamer's transcription, subtitles and automatic hook with these settings (its own choices, else the workspace's).
 const textOf = (settings, id) => clipTextFor(settings, settings.streamers.find(s => s.id === id));
+const qualityOf = (settings, id) => settings?.streamers?.find(s => s.id === id)?.outputQuality ?? settings?.outputQuality ?? "standard";
 import { chatSpike, commandTrigger, perSecond } from "./highlights.mjs";
 import { eventText, openChat } from "./chat.mjs";
 import { PROBE_TIMEOUT_MS, lift, probeLive, processWindow, streamlink } from "./media.mjs";
@@ -481,7 +482,7 @@ async function clipJob(job) {
       const happened = (job.events ?? []).filter(e => e.kind !== "sub" || (job.events ?? []).length <= 5).slice(-8).map(eventText);
       const writer = ({ transcript, from, to }) => writeClipText({ transcript, streamer: who.name, platform: who.platform, title, events: happened,
         chat: job.chatLines?.length ? chatSample(job.chatLines, job.rawStartMs + from * 1000, job.rawStartMs + to * 1000 + 10_000) : [] }, { signal: controller.signal });
-      const result = await processWindow(job.raw, { settings: job.settings, text: textOf(job.settings, job.streamer.id), style: job.style, focusFrom: job.focusFrom, focusTo: job.focusTo, chat: job.chat, exact: !!job.exact,
+      const result = await processWindow(job.raw, { settings: job.settings, text: textOf(job.settings, job.streamer.id), style: job.style, outputQuality: qualityOf(job.settings, job.streamer.id), focusFrom: job.focusFrom, focusTo: job.focusTo, chat: job.chat, exact: !!job.exact,
         hint: [who.name, title].filter(Boolean).join(". "), writer: writerEnabled() ? writer : null,
         // Weighs what was said when choosing the moment (not for exact picks, which are kept as they are).
         // Chat against loudness for this streamer, as learned from how its clips did (0.5 until then).
@@ -1199,7 +1200,7 @@ async function rerender(job) {
     const info = job.source?.width ? job.source : await videoInfo(source, controller.signal);
     const edit = normalizeEdit(job.edit, { duration: info.duration || job.source?.duration || 600 });
     const out = join(scratch, "render-" + job.rev + ".mp4");
-    const result = await renderClip(source, { edit, words: job.edit.words ?? job.words ?? [], width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [] }, out, controller.signal);
+    const result = await renderClip(source, { edit, words: job.edit.words ?? job.words ?? [], width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [], quality: qualityOf(config, job.streamerId) }, out, controller.signal);
     // The clip's length after jump cuts, which can be shorter than its trim.
     const upload = await api("/api/worker/clips/" + job.id + "/render", { method: "PUT", body: await readFile(out), headers: { "content-type": "video/mp4", "x-edit-rev": String(job.rev), "x-clip-sha256": result.sha, "x-clip-duration": String(result.duration) }, timeout: 180_000 });
     // 409: the clip was edited again meanwhile; the newer revision arrives with the next config poll.
@@ -1390,7 +1391,7 @@ async function translateJob(job) {
     const translatedWords = sentences.flatMap((s, i) => spreadWords(s, out.sentences[i]));
     const edit = { ...base, hook: { ...base.hook, text: base.hook.text ? out.hook : "" } };
     const file = join(scratch, "render-" + job.lang + "-" + job.rev + ".mp4");
-    const result = await renderClip(source, { edit, words: translatedWords, width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [] }, file, controller.signal);
+    const result = await renderClip(source, { edit, words: translatedWords, width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [], quality: qualityOf(config, job.streamerId) }, file, controller.signal);
     const upload = await api("/api/worker/clips/" + job.id + "/translation", { method: "PUT", body: await readFile(file), timeout: 180_000,
       headers: { "content-type": "video/mp4", "x-lang": job.lang, "x-rev": String(job.rev), "x-clip-sha256": result.sha, ...(out.caption && { "x-caption": encodeURIComponent(out.caption) }) } });
     // 409: no longer wanted (the clip was edited again, or the account changed language).

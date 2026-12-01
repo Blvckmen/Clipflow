@@ -1,6 +1,6 @@
 import { currentUser, googleSignIn, signedInWithApp, signInPath, twitchSignIn } from "../../auth";
 import { bucket, database, clipKey, sourceKey, highlightKey } from "../../../db/raw";
-import { defaultCaption, defaults, parseStreamer, readWorkerSettings, settingsSchema, workerSettingsRev, streamerViewerClipsSchema } from "../../../lib/clipflow";
+import { defaultCaption, defaults, parseStreamer, readWorkerSettings, settingsSchema, workerSettingsRev, streamerViewerClipsSchema, outputQualities } from "../../../lib/clipflow";
 import { readStreamerViewerClips, readViewerClips } from "../../../lib/viewer-clips.mjs";
 import { instagramConfig, postingHours } from "../../../lib/publisher";
 import { MAX_SPREAD_DAYS, spreadTimes } from "../../../lib/posting-plan.mjs";
@@ -43,7 +43,7 @@ const publishMode=z.enum(["workspace","review","automatic"]);
 const clipTextInput=z.object({transcribe:z.boolean().optional(),subtitles:z.boolean().optional(),hook:z.boolean().optional()}).strict();
 const storedMode=(m:z.infer<typeof publishMode>|undefined)=>m===undefined||m==="workspace"?null:m;
 const actionSchema=z.discriminatedUnion("action",[
- z.object({action:z.literal("add"),url:z.string().max(500),name:z.string().trim().max(80).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional()}),
+ z.object({action:z.literal("add"),url:z.string().max(500),name:z.string().trim().max(80).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),outputQuality:z.enum(outputQualities).nullable().optional()}),
  z.object({action:z.literal("status"),id:z.string().uuid(),status:z.enum(["armed","paused","stopped"])}),
  z.object({action:z.literal("markLiveClip"),streamerId:z.string().uuid()}),
  z.object({action:z.literal("remove"),id:z.string().uuid()}),
@@ -107,7 +107,7 @@ const actionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("assign"),streamerId:z.string().uuid(),accounts:accountIds}),
  z.object({action:z.literal("assignAccount"),accountId:z.string().uuid(),streamers:z.array(z.string().uuid()).max(500).transform(x=>[...new Set(x)])}),
  // Edits a streamer: display name, channel URL, whether it is clipped, and (optionally) which accounts post its clips.
- z.object({action:z.literal("editStreamer"),id:z.string().uuid(),name:z.string().trim().min(1).max(80),url:z.string().max(500),status:z.enum(["armed","paused","stopped"]).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),clipText:clipTextInput.optional(),postingRules:z.record(z.string(),z.unknown()).nullable().optional(),viewerClips:streamerViewerClipsSchema.optional(),dailyLimit:z.number().int().min(1).max(100).nullable().optional(),intervalSeconds:z.number().int().min(0).max(60).nullable().optional()}),
+ z.object({action:z.literal("editStreamer"),id:z.string().uuid(),name:z.string().trim().min(1).max(80),url:z.string().max(500),status:z.enum(["armed","paused","stopped"]).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),clipText:clipTextInput.optional(),postingRules:z.record(z.string(),z.unknown()).nullable().optional(),viewerClips:streamerViewerClipsSchema.optional(),dailyLimit:z.number().int().min(1).max(100).nullable().optional(),intervalSeconds:z.number().int().min(0).max(60).nullable().optional(),outputQuality:z.enum(outputQualities).nullable().optional()}),
  // Viewers' Twitch clips waiting for a decision ("ask me first"): make them into clips, or dismiss them.
  z.object({action:z.literal("viewerClips"),op:z.enum(["make","dismiss"]),ids:z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).min(1).max(100).transform(x=>[...new Set(x)])}),
  // Clips from a whole-stream recording: one moment picked in the player (seconds into it), or the best few.
@@ -167,7 +167,7 @@ export async function GET(request:Request){
     // Settings → This PC: what the worker last said about itself, and the fingerprint of the saved settings to compare
     // with the one it runs with (Saved → Waiting for device → Applied).
     device:(()=>{try{return w?.device?JSON.parse(w.device):null;}catch{return null;}})(),deviceAt:w?.device_at??null,restartAt:w?.restart_at??null,restartNow:!!w?.restart_now,power:w?.power==="stopped"?"stopped":"running",settingsRev:workerSettingsRev(readWorkerSettings(p?.worker_settings)),status:connected?"Worker connected":w?(lastSeen?"Worker offline":"Waiting for worker"):"Setup required"};
-  const streamers=s.results.map(x=>({...x,style:parse(x.style),posting_rules:readRules(x.posting_rules),viewer_clips:readStreamerViewerClips(x.viewer_clips),accounts:l.results.filter(k=>k.streamer_id===x.id).map(k=>k.account_id)}));
+  const streamers=s.results.map(x=>({...x,outputQuality:x.output_quality??null,style:parse(x.style),posting_rules:readRules(x.posting_rules),viewer_clips:readStreamerViewerClips(x.viewer_clips),accounts:l.results.filter(k=>k.streamer_id===x.id).map(k=>k.account_id)}));
   // Stored Zernio keys never leave the server: only their labels and how many accounts each holds.
   const prefs=Object.fromEntries(Object.entries((p??{}) as Record<string,unknown>).filter(([k])=>k!=="zernio_key_enc"&&k!=="zernio_label"&&k!=="discord_webhook_enc"));
   const keys=(await listKeys(db,owner)).map(k=>({id:k.id,label:k.label,created_at:k.created_at,last_error:k.last_error,accounts:a.results.filter(x=>x.zernio_key_id===k.id).length}));
@@ -180,7 +180,7 @@ export async function GET(request:Request){
   const account={twitch:twitchSignIn(),twitchLogin:twitchLink?.login??(twitchLink?"":null),google:googleSignIn(),googleEmail:googleLink?.email??null,session:await signedInWithApp()};
   // Settings → Plan (lib/plans.mjs): only with billing on. The first look starts a new workspace's trial.
   const plan=billingOn(env)?await workspaceStanding(db,owner).then(({standing,customer})=>({...standing,canManage:!!customer,usage:{channels:s.results.length,accounts:a.results.filter(x=>x.status==="connected").length},plans:PLANS})).catch(error=>{console.error("Billing lookup failed",error);return null;}):null;
-  const settings=p?{...prefs,dailyLimit:p.daily_limit,captions:!!p.captions,destinations:JSON.parse(String(p.destinations)),captionTemplate:p.caption_template,aiCaptions:!!p.ai_captions,captionNotes:p.caption_notes,transcribe:p.transcribe===undefined?true:!!p.transcribe,hooks:p.hooks==null?true:!!p.hooks,importClips:Number(p.import_clips??0),viewerClips:readViewerClips(p.viewer_clips),clipCommand:p.clip_command??defaults.clipCommand,intervalSeconds:Number(p.interval_seconds??0),learn:p.learn===undefined?true:!!p.learn,weeklyHighlights:!!p.weekly_highlights,worker:readWorkerSettings(p.worker_settings),discordAlerts:!!p.discord_webhook_enc,alertError:p.alert_error??null,style:parse(p.style)}:{...defaults,style:null};
+  const settings=p?{...prefs,dailyLimit:p.daily_limit,captions:!!p.captions,destinations:JSON.parse(String(p.destinations)),outputQuality:p.output_quality??defaults.outputQuality,captionTemplate:p.caption_template,aiCaptions:!!p.ai_captions,captionNotes:p.caption_notes,transcribe:p.transcribe===undefined?true:!!p.transcribe,hooks:p.hooks==null?true:!!p.hooks,importClips:Number(p.import_clips??0),viewerClips:readViewerClips(p.viewer_clips),clipCommand:p.clip_command??defaults.clipCommand,intervalSeconds:Number(p.interval_seconds??0),learn:p.learn===undefined?true:!!p.learn,weeklyHighlights:!!p.weekly_highlights,worker:readWorkerSettings(p.worker_settings),discordAlerts:!!p.discord_webhook_enc,alertError:p.alert_error??null,style:parse(p.style)}:{...defaults,style:null};
   return Response.json({user:user.displayName,account,plan,rejectReasons:Object.fromEntries(rr.results.map(x=>[x.reason,x.n])),
    textStyles:ts.results.flatMap(x=>{try{return [{id:x.id,name:x.name,style:readTextStyle(JSON.parse(x.style))}];}catch{return [];}}),streamers,settings,events:e.results,engine,accounts:a.results.map(({options,...x})=>({...x,options:readOptions(options)})),posts:po.results,publishing:{instagram:!!instagramConfig(env),zernio:keys.length>0||site,zernioSource:keys.length?"workspace":site?"site":null,zernioKeys:keys,canSaveKey:!!env.TOKEN_KEY,ai:aiCaptionsAvailable(env),socialCaptions:socialCaptionsAvailable(env)},clips:c.results.map(clipRowWith(viewProfiles(s.results))),moreClips:c.results.length===CLIPS_PAGE,storage:!!bucket(),backgrounds:(await db.prepare("SELECT id,name,size,duration,content_type,created_at FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all()).results,
    // Whole-stream recordings (their heat strips load with GET /api/recordings/<id>) and clips asked for from them.
@@ -213,7 +213,7 @@ export async function POST(request:Request){
    const linked=await ownAccounts(payload.accounts??[]);
    if(!linked)return Response.json({error:"One of those publishing accounts is no longer connected."},{status:404});
    const name=payload.name||channel.name;streamerId=crypto.randomUUID();
-   statements.push(db.prepare("INSERT INTO streamers (id,owner,name,url,platform,status,created_at,capture_mode,publish_mode) VALUES (?,?,?,?,?,'armed',?,?,?)").bind(streamerId,owner,name,channel.url,channel.platform,iso,payload.captureMode??"clip",storedMode(payload.publishMode)));
+   statements.push(db.prepare("INSERT INTO streamers (id,owner,name,url,platform,status,created_at,capture_mode,publish_mode,output_quality) VALUES (?,?,?,?,?,'armed',?,?,?,?)").bind(streamerId,owner,name,channel.url,channel.platform,iso,payload.captureMode??"clip",storedMode(payload.publishMode),payload.outputQuality??null));
    for(const a of linked)statements.push(db.prepare("INSERT INTO streamer_accounts (streamer_id,account_id,owner,created_at) VALUES (?,?,?,?)").bind(streamerId,a.id,owner,iso));
    // Adding a streamer means "start clipping them": automation is switched on for the workspace.
    statements.push(db.prepare("INSERT INTO preferences (owner,mode,control) VALUES (?,'review','running') ON CONFLICT(owner) DO UPDATE SET control='running'").bind(owner));
@@ -269,7 +269,7 @@ export async function POST(request:Request){
    message="@"+account.username+(found.length?" now posts clips from "+found.map(s=>s.name).join(", ")+".":" no longer posts any streamer's clips.");
   }
   if(payload.action==="editStreamer"){
-   const current=await db.prepare("SELECT name,url,status,capture_mode,publish_mode,clip_text FROM streamers WHERE id=? AND owner=?").bind(payload.id,owner).first<{name:string;url:string;status:string;capture_mode:string;publish_mode:string|null;clip_text:string|null}>();
+   const current=await db.prepare("SELECT name,url,status,capture_mode,publish_mode,clip_text,output_quality FROM streamers WHERE id=? AND owner=?").bind(payload.id,owner).first<{name:string;url:string;status:string;capture_mode:string;publish_mode:string|null;clip_text:string|null;output_quality:string|null}>();
    if(!current)return Response.json({error:"Streamer not found."},{status:404});
    let channel;try{channel=parseStreamer(payload.url);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
    const moved=channel.url!==current.url;
@@ -286,6 +286,7 @@ export async function POST(request:Request){
    // The streamer's own daily clip limit; null follows the workspace's. It counts today's clips from now on.
    if(payload.dailyLimit!==undefined)statements.push(db.prepare("UPDATE streamers SET daily_limit=? WHERE id=? AND owner=?").bind(payload.dailyLimit,payload.id,owner));
    if(payload.intervalSeconds!==undefined)statements.push(db.prepare("UPDATE streamers SET interval_seconds=? WHERE id=? AND owner=?").bind(payload.intervalSeconds,payload.id,owner));
+   if(payload.outputQuality!==undefined)statements.push(db.prepare("UPDATE streamers SET output_quality=? WHERE id=? AND owner=?").bind(payload.outputQuality,payload.id,owner));
    if(payload.postingRules!==undefined){const rules=payload.postingRules&&readRules(payload.postingRules);statements.push(db.prepare("UPDATE streamers SET posting_rules=? WHERE id=? AND owner=?").bind(rules&&JSON.stringify(rules)!==JSON.stringify(emptyRules())?JSON.stringify(rules):null,payload.id,owner));}
    if(payload.accounts){
     const linked=await ownAccounts(payload.accounts);
@@ -323,6 +324,7 @@ export async function POST(request:Request){
    if(s.viewerClips!==undefined)statements.push(db.prepare("UPDATE preferences SET viewer_clips=? WHERE owner=?").bind(JSON.stringify(readViewerClips(s.viewerClips)),owner));
    if(s.clipCommand!==undefined)statements.push(db.prepare("UPDATE preferences SET clip_command=? WHERE owner=?").bind(s.clipCommand,owner));
    if(s.intervalSeconds!==undefined)statements.push(db.prepare("INSERT INTO preferences (owner,mode,interval_seconds) VALUES (?,'review',?) ON CONFLICT(owner) DO UPDATE SET interval_seconds=excluded.interval_seconds").bind(owner,s.intervalSeconds));
+   if(s.outputQuality!==undefined)statements.push(db.prepare("UPDATE preferences SET output_quality=? WHERE owner=?").bind(s.outputQuality,owner));
    if(s.learn!==undefined)statements.push(db.prepare("UPDATE preferences SET learn=? WHERE owner=?").bind(Number(s.learn),owner));
    if(s.weeklyHighlights!==undefined)statements.push(db.prepare("UPDATE preferences SET weekly_highlights=? WHERE owner=?").bind(Number(s.weeklyHighlights),owner));
    // Settings → This PC; an empty object hands every choice back to the worker's own setup.

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { bucket, database } from "../../../../../../db/raw";
 import { workerOwner } from "../../../../../../lib/worker-auth";
-const MAX_BYTES=32*1024*1024;
+const MAX_BYTES=64*1024*1024;
 const sha256=async(bytes:ArrayBuffer)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
 type Clip={edit_rev:number;render_state:string|null;file_key:string|null;edit:string|null};
 const current=(db:D1Database,id:string,owner:string)=>db.prepare("SELECT edit_rev,render_state,file_key,edit FROM clips WHERE id=? AND owner=?").bind(id,owner).first<Clip>();
