@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 export type SettingsTab = "clips" | "moments" | "posting" | "recordings" | "pc" | "plan" | "account" | "device";
 export const SETTINGS_TABS: { id: SettingsTab; title: string; desc: string; scope: string }[] = [
   { id: "clips", title: "Clips", desc: "Length, layout and text", scope: "Workspace · every channel, unless a channel sets its own" },
-  { id: "moments", title: "Finding moments", desc: "What makes a clip", scope: "Workspace · every channel" },
+  { id: "moments", title: "Finding moments", desc: "What makes a clip", scope: "Workspace · every channel, unless a channel sets its own" },
   { id: "posting", title: "Posting", desc: "Review and post text", scope: "Workspace · every account, unless an account sets its own" },
   { id: "recordings", title: "Recordings", desc: "Streams and highlights", scope: "Workspace" },
   { id: "pc", title: "This PC", desc: "The PC that clips", scope: "The worker PC connected to this workspace" },

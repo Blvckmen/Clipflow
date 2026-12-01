@@ -64,6 +64,10 @@ logs to `worker\data\worker.log`.
   another clip is being cut; ones within 20 seconds become one clip, and ones inside a
   stretch already clipped are skipped. A long burst counts again at most every
   `CHAT_CLIP_GAP_SECONDS`.
+- **Timestamp clips (optional):** Settings can request a normal-length clip centered on
+  stream time every 5, 10, 15, 30 or 60 seconds, with a separate choice for each channel.
+  These use up to 35% of that channel's daily clip limit so automatic coverage and chat
+  triggers still have room. Worker capacity and the limit can mean fewer clips than checks.
 - **The rest of the stream (all platforms):** between those, the worker checks the stream
   in back-to-back windows of about 3 minutes, each starting where the last clip or check
   ended, so every part is looked at once. The AI rates each window's moments and drops it

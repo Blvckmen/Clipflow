@@ -85,7 +85,7 @@ export function coverageRoom(countToday, dailyLimit, share = COVERAGE_SHARE) {
 export function jobRank(job) {
   // An AutoCut montage's building step (cutting and joining its shots) is long and never urgent too.
   if (job.kind === "highlight" || job.kind === "autocut") return 4;
-  const coverage = !job.kind && job.reason === "audio";
+  const coverage = !job.kind && (job.reason === "audio" || job.reason === "interval");
   return (coverage ? 2 : 0) + (job.resumed ? 1 : 0);
 }
 

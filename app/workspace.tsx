@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PostWhen, postVerb, toSchedule, type PostWhenValue } from "./post-when";
-import { CalendarClock, Activity, ArrowUpRight, Flame, BarChart3, Check, ChevronLeft, ChevronRight, CircleHelp, Clapperboard, Clock3, ExternalLink, ListOrdered, Film, LayoutDashboard, Link2, Loader2, Menu, Pause, Pencil, Play, Plus, Radio, RefreshCw, Scissors, Search, Send, Settings2, Square, Trash2, Video, X, Zap } from "lucide-react";
+import { CalendarClock, Activity, ArrowUpRight, Flame, BarChart3, Check, ChevronLeft, ChevronRight, CircleDot, CircleHelp, Clapperboard, Clock3, ExternalLink, ListOrdered, Film, LayoutDashboard, Link2, Loader2, Menu, Pause, Pencil, Play, Plus, Radio, RefreshCw, Scissors, Search, Send, Settings2, Square, Trash2, Video, X, Zap } from "lucide-react";
 import { PostClipForm } from "./post-clip";
 import { ShareClip } from "./share-clip";
 import { BulkBar, type BulkOp } from "./bulk-bar";
@@ -42,7 +42,7 @@ const PAGE=40;
 // While the tab is shown and in use, the dashboard reloads itself this often; it stops after this long without use.
 const REFRESH_MS=45_000,IDLE_MS=5*60_000;
 const typingIn=(t:EventTarget|null)=>t instanceof HTMLElement&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable);
-type Streamer={id:string;name:string;url:string;platform:string;status:string;live_status:string|null;live_checked_at:string|null;live_title:string|null;accounts:string[];capture_mode?:string;publish_mode?:string|null;style?:unknown;clip_text?:string|null;priority?:number|null;created_at?:string;viewer_clips?:ViewerClipsOwn;daily_limit?:number|null};
+type Streamer={id:string;name:string;url:string;platform:string;status:string;live_status:string|null;live_checked_at:string|null;live_title:string|null;accounts:string[];capture_mode?:string;publish_mode?:string|null;style?:unknown;clip_text?:string|null;priority?:number|null;created_at?:string;viewer_clips?:ViewerClipsOwn;daily_limit?:number|null;interval_seconds?:number|null};
 const LIVE_STALE_MS=15*60_000;
 // "limit": live, but the worker isn't recording because today's clip limit is used up (it resets at midnight UTC).
 // "locked": TikTok says the channel is live but won't give this PC the video (an 18+ live, a region lock, or one only
@@ -61,7 +61,7 @@ type Review="pending"|"approved"|"rejected";
 type Clip={id:string;streamer_id:string;streamer:string|null;created_at:string;duration:number;captions:boolean;size:number;stored:boolean;review:Review;reason:string|null;editable:boolean;source_stored:boolean;render_state:string|null;render_error:string|null;rendered_at:string|null;edit_rev:number;thumb_rev?:number|null;score?:number;scoreWhy?:string|null;post_caption?:string|null;targets?:Record<string,Post["state"]>};
 type ClipFilter="all"|Review;
 const reviewFilters:Record<ClipFilter,string>={pending:"Needs review",approved:"Approved",rejected:"Rejected",all:"All"};
-const reasonLabels:Record<string,string>={command:"!clip in chat",chat:"Chat spike",audio:"Loudest moment",best:"Best of a recording",manual:"Picked from a recording",viewer:"Viewer's Twitch clip",crowd:"Viewers clipped it live",event:"Gift, bits or raid",autocut:"AutoCut montage"};
+const reasonLabels:Record<string,string>={command:"!clip in chat",chat:"Chat spike",audio:"Loudest moment",interval:"Timestamp interval",marker:"Marked live",best:"Best of a recording",manual:"Picked from a recording",viewer:"Viewer's Twitch clip",crowd:"Viewers clipped it live",event:"Gift, bits or raid",autocut:"AutoCut montage"};
 const renderPreview=(template?:string)=>(template||"").replace(/\{streamer\}/g,"sodapoppin").replace(/\{platform\}/g,"Twitch").slice(0,120)||"—";
 function ReviewTag({review}:{review:Review}){return <span className={"tag "+(review==="approved"?"lime":review==="pending"?"amber":"")}>{review==="approved"?"Approved":review==="pending"?"Needs review":"Rejected"}</span>}
 type Engine={connected:boolean;lastSeen:string|null;tokenCreated:string|null;status:string;lastError:string|null;lastErrorAt:string|null;device?:Device|null;deviceAt?:string|null;settingsRev?:string};
@@ -372,6 +372,7 @@ export default function Dashboard(){
  // (clips collect in the library until one is connected).
  const setupDone=streamers.length>0&&!!engine?.connected&&clips.length>0;
  const liveNow=streamers.filter(s=>onAir(s.live_status)&&s.live_checked_at&&loadedAt-Date.parse(s.live_checked_at)<LIVE_STALE_MS);
+ const markableLive=liveNow.filter(s=>s.status==="armed"&&(s.live_status==="live"||s.live_status==="recording"));
  const renderFailed=clips.filter(c=>c.render_state==="failed").length;
  const attention=[
   // First, because nothing else happens while it's true.
@@ -416,7 +417,7 @@ export default function Dashboard(){
    {done:accounts.length>0,optional:true,title:"Connect an account",detail:"When you're ready to post. Until then clips collect in your library.",action:"Connect account",run:()=>changeView("Connections")},
   ].map((s,i)=><li key={s.title} className={s.done?"done":""}><span className="step-mark">{s.done?<Check size={14}/>:i+1}</span><div><b>{s.title}{"optional" in s&&s.optional&&!s.done&&<span className="muted"> · optional</span>}</b><small>{s.detail}</small></div>{!s.done&&<button className="text-button" onClick={s.run}>{s.action}<ChevronRight size={14}/></button>}</li>)}</ol></section>}
  {data&&nowPanel}<div className="stats"><Metric label="Clips in the last day" value={data?String(clips.filter(c=>Date.parse(c.created_at)>loadedAt-86_400_000).length):"—"} detail={clips.length?"Latest "+when(clips[0].created_at)+" · "+clips.length+" in all":"No clips processed yet"} icon={<Scissors size={19}/>}/><Metric label="Channels" value={data?String(streamers.length):"—"} detail={liveNow.length?liveNow.length+" live now":streamers.filter(s=>s.status==="armed").length+" enabled"} icon={<Radio size={19}/>}/><Metric label="Posts published" value={String(postCounts.published)} detail={accounts.length?accounts.length+" account"+(accounts.length>1?"s":"")+" connected":"Connect a social account"} icon={<Clapperboard size={19}/>}/><Metric label="Total views" value={analytics?.totals?.views!=null?Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(analytics.totals.views):"—"} detail={analytics?.totals?.measured?"Across "+analytics.totals.measured+" posts · see Analytics":"Appears once posts are measured"} icon={<BarChart3 size={19}/>}/></div></>}
- {view==="Streamers"&&streamerTable}
+ {view==="Streamers"&&<>{streamerTable}{markableLive.length>0&&<section className="panel settings-group"><div className="group-head"><CircleDot size={18}/><div><h2>Mark a live moment</h2><p>Save the moment you mark as a clip, with surrounding footage.</p></div></div><div className="group-body">{markableLive.map(s=><div key={s.id} className="settings-row"><div><strong>{s.name}</strong><small>{s.capture_mode==="record"?"Saved for clipping when the stream ends.":"The worker will clip around the marked moment."}</small></div><button className="secondary" disabled={busy||!engine?.connected} onClick={()=>void mutate({action:"markLiveClip",streamerId:s.id})}><CircleDot size={14}/>Mark moment</button></div>)}{!engine?.connected&&<small className="muted">Connect the worker to mark a moment.</small>}</div></section>}</>}
  {view==="Streamers"&&<div className="source-strip-panel"><span className="muted">Clipflow records from</span>{sourcePlatforms.map(p=><button key={p} className="source-chip" onClick={()=>setDialog("source:"+p)} title={"How "+p+" channels are recorded"}><Brand name={p}/>{p}<small>{streamers.filter(s=>s.platform===p).length}</small></button>)}</div>}
  {view==="Overview"&&<div className={accounts.length?"lower-grid":"lower-grid single"}>{accounts.length>0&&postingToday}<section className="panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>What's happening in your workspace</p></div><Activity size={18} className="muted"/></div><div className="activity-list">{data?.events.length?data.events.slice(0,4).map(e=><div key={e.id} className="activity-item"><span className="activity-mark"><Check size={13}/></span><div><p>{e.message}</p><small>{when(e.created_at)}</small></div></div>):<div className="activity-empty"><Clock3 size={26}/><h3>A fresh start</h3><p>Your channel and settings changes will appear here.</p></div>}</div></section></div>}
  </>}
@@ -443,6 +444,7 @@ export default function Dashboard(){
  </div></section>}
  {settingsTab==="moments"&&<section className="panel settings-group"><div className="group-head"><Zap size={18}/><div><h2>Finding moments</h2><p>What makes the worker clip.</p></div></div><div className="group-body">
   <label>Clip from chat with !clip<select value={draft.clipCommand??"mods"} onChange={e=>setDraft({...draft,clipCommand:e.target.value as Settings["clipCommand"]})}><option value="mods">The streamer, moderators and VIPs</option><option value="everyone">Also viewers (3 within 30 seconds)</option><option value="off">Off</option></select><small>Typing !clip in a Twitch chat clips the last moment straight away. Viewers need 3 of them within 30 seconds, so one person can&apos;t spam clips.</small></label>
+  <label>Timestamp clips every<select value={draft.intervalSeconds??0} onChange={e=>setDraft({...draft,intervalSeconds:Number(e.target.value)})}><option value={0}>Off</option>{[5,10,15,30,60].map(n=><option value={n} key={n}>{n} seconds</option>)}</select><small>Add a normal-length clip centered on a stream timestamp at this cadence. Automatic audio picks, chat triggers and viewer clips continue too. These clips use up to 35% of the daily limit.</small></label>
   <ViewerClipsSettings importClips={draft.importClips??0} value={draft.viewerClips??defaults.viewerClips} onChange={(importClips,viewerClips)=>setDraft({...draft,importClips,viewerClips})}/>
   <label className="check-row"><input type="checkbox" checked={draft.learn!==false} onChange={e=>setDraft({...draft,learn:e.target.checked})}/><span>Learn from views<small>Whichever does better for a streamer, chat spikes or loud moments, counts for more when the worker picks their moments. See Publishing → Performance.</small></span></label>
  </div></section>}

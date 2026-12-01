@@ -57,14 +57,14 @@ const bufferSeconds = seconds(env.BUFFER_SECONDS, 240) / 1000;
 const liveCheckMs = seconds(env.LIVE_CHECK_SECONDS, 120), probeConcurrency = 3, probesPerCycle = 15;
 const postRollMs = 20_000;
 // Why a clip was cut; the code is sent to the dashboard with the clip.
-const reasonLabel = { command: "!clip in chat", event: "gift, sub or raid", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip", autocut: "AutoCut montage" };
+const reasonLabel = { command: "!clip in chat", event: "gift, sub or raid", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", interval: "scheduled interval", marker: "marked by you", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip", autocut: "AutoCut montage" };
 // How often a live Twitch channel is asked for the clips viewers just made (each becomes a trigger, see crowdMoments in
 // triggers.mjs). 0 turns it off. Needs the worker's Twitch app (the same one viewers' clips use).
 const crowdEveryMs = Math.max(0, Number(env.CROWD_CHECK_SECONDS ?? 30) || 0) * 1000;
 // Whole-stream recordings: background work (joining, measuring, previews) runs one recording step at a time beside
 // clip processing; `recordingRetry` holds a failed step's retry time. `requestsSeen`: clip requests already taken on.
 let backgroundBusy = false, backgroundRow = null;
-const recordingRetry = new Map(), requestsSeen = new Set(), backgroundController = new AbortController();
+const recordingRetry = new Map(), requestsSeen = new Set(), liveMarksSeen = new Set(), liveMarkReports = new Map(), backgroundController = new AbortController();
 const python = env.PYTHON || "python", highlightScript = fileURLToPath(new URL("./highlight.py", import.meta.url));
 // Footage kept either side of a moment cut from a recording (more than SOURCE_PAD, so the editor can widen it).
 const RECORDING_PAD = 15;
@@ -297,7 +297,7 @@ async function startSession(streamer) {
   const recording = keep ? { id: crypto.randomUUID(), chat: [], chatSeen: 0, startMs: 0, marks: [] } : null;
   if (recording) recording.dir = join(dataDir, "recordings", recording.id);
   const recorder = new Recorder(channelUrl(streamer.url), keep ? join(recording.dir, "segments") : join(dataDir, "buffer", streamer.id), { bufferSeconds, streamlink, keep });
-  const session = { streamer, mode, recording, recorder, chat: null, startedMs: Date.now(), lastClipMs: Date.now(), queue: [], coveredUntil: Date.now(), lastSpikeMs: 0, busy: false, commandSeen: Date.now(), eventSeen: Date.now(), crowd: { lastPoll: 0, polling: false, seen: new Set(), warned: false } };
+  const session = { streamer, mode, recording, recorder, chat: null, startedMs: Date.now(), lastClipMs: Date.now(), nextIntervalAt: Date.now(), queue: [], coveredUntil: Date.now(), lastSpikeMs: 0, busy: false, commandSeen: Date.now(), eventSeen: Date.now(), crowd: { lastPoll: 0, polling: false, seen: new Set(), warned: false } };
   sessions.set(streamer.id, session);
   try { await recorder.start(); }
   catch (error) { sessions.delete(streamer.id); problem("Could not start recording " + streamer.url + ": " + error.message); return; }
@@ -362,23 +362,53 @@ async function clipWindow(session, fromMs, toMs, reason) {
     store.add(id, streamer.id, join(dir, "clip.mp4"), settings.duration, textOf(settings, streamer.id).subtitles, reason);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const rawStartMs = await session.recorder.extract(fromMs, toMs, raw, AbortSignal.timeout(60_000));
-    const length = (toMs - rawStartMs) / 1000 + 10;
+    const anchored = reason === "interval" || reason === "marker", intervalCenter = (fromMs + toMs) / 2;
+    const padMs = anchored ? settings.duration * 500 + 10_000 : 0;
+    const rawStartMs = await session.recorder.extract(fromMs - padMs, toMs + padMs, raw, AbortSignal.timeout(60_000));
+    const rawEndMs = toMs + padMs;
+    const length = (rawEndMs - rawStartMs) / 1000 + 10;
     // The streamer's own look if one is saved, else the workspace's.
     const style = settings.streamers.find(s => s.id === streamer.id)?.style ?? settings.style ?? null;
     // What chat said during the window (Twitch), for the AI writer.
-    const chatLines = session.chat?.lines.filter(l => l.t >= rawStartMs && l.t <= toMs + 15_000) ?? [];
+    const chatLines = session.chat?.lines.filter(l => l.t >= rawStartMs && l.t <= rawEndMs + 5_000) ?? [];
     // Subs, gifts, bits and raids during the window (and just before it: the reaction comes after), for the AI.
     const events = session.chat?.events.filter(e => e.t >= rawStartMs - 30_000 && e.t <= toMs) ?? [];
-    const chat = session.chat ? perSecond(session.chat.times, rawStartMs, length) : [], focusFrom = (fromMs - rawStartMs) / 1000, focusTo = (toMs - rawStartMs) / 1000;
+    const chat = session.chat ? perSecond(session.chat.times, rawStartMs, length) : [];
+    const focusFrom = anchored ? (intervalCenter - settings.duration * 500 - rawStartMs) / 1000 : (fromMs - rawStartMs) / 1000;
+    const focusTo = anchored ? focusFrom + settings.duration : (toMs - rawStartMs) / 1000;
     // strength: how far chat jumped in this moment, so a backlog makes the biggest moments first (triggers.mjs pickJob).
     jobs.push({ queuedAt: Date.now(), id, dir, raw, streamer, settings, style, reason, rawStartMs, chatLines, events, chat, focusFrom, focusTo, strength: lift(chat, focusFrom, focusTo) ?? 0 });
     void processJobs();
+    return id;
   } catch (error) {
     store.fail(id);
     await rm(dir, { recursive: true, force: true });
     problem("Could not cut a clip window for " + streamer.url + ": " + error.message);
+    return null;
   } finally { session.busy = false; }
+}
+
+async function takeLiveClipMarks(marks = []) {
+  for (const [id, report] of liveMarkReports) {
+    try {
+      const response = await api("/api/worker/live-marks", { method: "POST", body: JSON.stringify({ id, ...report }) });
+      if (response.ok) { liveMarkReports.delete(id); liveMarksSeen.add(id); }
+    } catch { /* retried on the next worker poll */ }
+  }
+  for (const mark of marks) {
+    if (liveMarksSeen.has(mark.id) || liveMarkReports.has(mark.id)) continue;
+    const session = sessions.get(mark.streamerId);
+    if (!session) continue;
+    const atMs = Date.parse(mark.requestedAt);
+    if (!Number.isFinite(atMs)) { liveMarkReports.set(mark.id, { state: "failed", error: "The marker time was invalid." }); continue; }
+    if (session.mode === "record") {
+      session.recording?.marks.push(atMs);
+      liveMarkReports.set(mark.id, { state: "done" });
+      continue;
+    }
+    const clipId = await clipWindow(session, atMs - 500, atMs + 500, "marker");
+    liveMarkReports.set(mark.id, clipId ? { state: "done", clipId } : { state: "failed", error: "The marked footage is no longer in the rolling buffer." });
+  }
 }
 
 // Starts lanes (up to clipWorkers) that each take the next job until none can be started.
@@ -581,11 +611,25 @@ async function checkSessions() {
       continue;
     }
     // Nothing triggered: check the next stretch nobody has looked at yet (the AI rating drops the dull ones).
+    const chosenInterval = settings.streamers.find(s => s.id === id)?.intervalSeconds ?? settings.intervalSeconds ?? 0;
+    // Optional timestamp checks make a normal-length clip around the current stream position. They have their own
+    // smaller share of the daily limit so automatic coverage picks still run, alongside chat and viewer triggers.
+    if (chosenInterval > 0 && now >= session.nextIntervalAt && latest - session.startedMs >= (settings.duration + 10) * 1000) {
+      session.nextIntervalAt = now + chosenInterval * 1000;
+      const intervalCap = Math.max(1, Math.floor(dailyLimit * 0.35));
+      const intervalPending = jobs.filter(j => j.streamer?.id === id && j.reason === "interval" && !j.resumed).length +
+        [...running].filter(r => r.job.streamer?.id === id && r.job.reason === "interval").length;
+      if (madeToday < intervalCap && intervalPending < 1) {
+        const center = latest - settings.duration * 500 - 10_000;
+        void clipWindow(session, center - 500, center + 500, "interval");
+      }
+      continue;
+    }
     const lookbackS = Math.min(bufferSeconds - 20, Math.max(pickerEnabled() ? 180 : 90, settings.duration * 2));
     if (now - session.lastClipMs < coverEveryMs || session.recorder.buffered() < lookbackS * 0.8) continue;
     // The last part of the daily limit is kept for moments people react to.
     if (!coverageRoom(madeToday, dailyLimit, tuning.coverageShare)) continue;
-    const span = coverageWindow({ coveredUntil: session.coveredUntil, latest, lookbackMs: lookbackS * 1000, waiting: jobs.filter(j => j.reason === "audio" && !j.resumed).length + [...running].filter(r => r.job.reason === "audio" && !r.job.resumed).length });
+    const span = coverageWindow({ coveredUntil: session.coveredUntil, latest, lookbackMs: lookbackS * 1000, waiting: jobs.filter(j => j.reason === "audio" && !j.resumed).length + [...running].filter(r => r.job.reason === "audio").length });
     if (span) {
       session.lastClipMs = now;
       session.coveredUntil = span.toMs;
@@ -1507,6 +1551,7 @@ async function tick() {
   // A higher-priority streamer went live with every slot taken: the lowest-ranked capture ends to make room.
   for (const id of bump) await stopSession(id, "a higher-priority streamer went live");
   for (const streamer of start) await startSession(streamer);
+  if (config) await takeLiveClipMarks(config.liveClipMarks);
   await importViewerClips();
   void makeViewerPicks().catch(error => problem("Making picked viewer clips failed: " + error.message));
   if (config) takeImports([...config.imports,...config.uploads.map(v=>({...v,uploaded:true}))]);

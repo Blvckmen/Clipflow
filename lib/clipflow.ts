@@ -39,6 +39,8 @@ export const settingsSchema=z.object({mode:z.enum(["automatic","review"]),durati
  viewerClips:viewerClipsSchema.optional(),
  // Who can clip with "!clip" in Twitch chat.
  clipCommand:z.enum(["off","mods","everyone"]).optional(),
+ // Regular automatic clips, in minutes; 0 disables them. A channel can override this.
+ intervalSeconds:z.number().int().min(0).max(60).optional(),
  // Whether the worker uses what was learned from views when it picks moments.
  learn:z.boolean().optional(),
  // A highlight video of the past week every Monday.
@@ -49,7 +51,7 @@ export const settingsSchema=z.object({mode:z.enum(["automatic","review"]),durati
 export const publishModes={workspace:"Use the workspace setting",review:"Review clips first",automatic:"Post to social media directly"} as const;
 export const defaultCaption="{streamer} on {platform} #clips #{platform}";
 // New workspaces review clips before they post (mode "review"); each one can switch to posting directly in Settings.
-export const defaults={mode:"review",duration:45,dailyLimit:5,captions:true,framing:"blur",destinations:[] as string[],control:"paused",captionTemplate:defaultCaption,aiCaptions:true,captionNotes:"",transcribe:true,hooks:true,recordingDays:7,importClips:0,viewerClips:{perDay:2,maxHours:24,ask:false},clipCommand:"mods" as "off"|"mods"|"everyone",learn:true,weeklyHighlights:false,worker:{} as WorkerSettings};
+export const defaults={mode:"review",duration:45,dailyLimit:5,captions:true,framing:"blur",destinations:[] as string[],control:"paused",captionTemplate:defaultCaption,aiCaptions:true,captionNotes:"",transcribe:true,hooks:true,recordingDays:7,importClips:0,viewerClips:{perDay:2,maxHours:24,ask:false},clipCommand:"mods" as "off"|"mods"|"everyone",intervalSeconds:0,learn:true,weeklyHighlights:false,worker:{} as WorkerSettings};
 export const captureModes={clip:"Clip live",record:"Record the whole stream, clip it afterwards",both:"Clip live and record the whole stream"} as const;
 // Platforms this build can actually publish to once an account is connected.
 export const publishable=["Instagram"] as const;

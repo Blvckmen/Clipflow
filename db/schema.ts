@@ -29,6 +29,8 @@ export const streamers = sqliteTable("streamers", {
  viewerClips:text("viewer_clips"),
  // Most clips a day from this streamer (1-100); null follows the workspace's daily limit.
  dailyLimit:integer("daily_limit"),
+ // Live stream scan interval in seconds; null follows workspace, 0 disables.
+ intervalSeconds:integer("interval_seconds"),
 },t=>[uniqueIndex("streamers_owner_url").on(t.owner,t.url)]);
 export const preferences=sqliteTable("preferences",{
  owner:text("owner").primaryKey(),// The column default stays "automatic" (changing it needs a table rebuild); every INSERT sets mode itself, "review"
@@ -55,6 +57,8 @@ export const preferences=sqliteTable("preferences",{
  // Who can clip with "!clip" in Twitch chat: "mods" (the streamer, moderators and VIPs), "everyone" (also 3 viewers
  // within 30 seconds), or "off".
  clipCommand:text("clip_command").notNull().default("mods"),
+ // Live stream scan interval in seconds; 0 disables.
+ intervalSeconds:integer("interval_seconds").notNull().default(0),
  // Discord alerts (lib/alerts.ts): the webhook link, encrypted with TOKEN_KEY; when the last review alert went out; and
  // why the last one failed (null when it worked).
  discordWebhookEnc:text("discord_webhook_enc"),alertAt:text("alert_at"),alertError:text("alert_error"),
@@ -215,6 +219,12 @@ export const recordingRequests=sqliteTable("recording_requests",{
  // The clip a picked moment became (reported by the worker), so "Clip this and edit" can open the editor on it.
  clipId:text("clip_id"),
 },t=>[index("recording_requests_recording").on(t.recordingId),index("recording_requests_owner_state").on(t.owner,t.state)]);
+// A streamer or owner marks a moment in a live rolling buffer; the worker clips around the requested wall-clock time.
+export const liveClipMarks=sqliteTable("live_clip_marks",{
+ id:text("id").primaryKey(),owner:text("owner").notNull(),streamerId:text("streamer_id").notNull(),
+ requestedAt:text("requested_at").notNull(),state:text("state").notNull().default("queued"),
+ clipId:text("clip_id"),error:text("error"),createdAt:text("created_at").notNull(),updatedAt:text("updated_at").notNull(),
+},t=>[index("live_clip_marks_owner_state").on(t.owner,t.state,t.createdAt)]);
 // Split-screen background videos a workspace has uploaded (stored in R2 under backgrounds/<id>.mp4).
 export const backgrounds=sqliteTable("backgrounds",{
  id:text("id").primaryKey(),owner:text("owner").notNull(),name:text("name").notNull(),key:text("key").notNull(),size:integer("size").notNull(),

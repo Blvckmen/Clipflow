@@ -45,6 +45,7 @@ const storedMode=(m:z.infer<typeof publishMode>|undefined)=>m===undefined||m==="
 const actionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("add"),url:z.string().max(500),name:z.string().trim().max(80).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional()}),
  z.object({action:z.literal("status"),id:z.string().uuid(),status:z.enum(["armed","paused","stopped"])}),
+ z.object({action:z.literal("markLiveClip"),streamerId:z.string().uuid()}),
  z.object({action:z.literal("remove"),id:z.string().uuid()}),
  z.object({action:z.literal("settings"),settings:settingsSchema}),
  z.object({action:z.literal("control"),control:z.enum(["running","paused","stopped"])}),
@@ -106,7 +107,7 @@ const actionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("assign"),streamerId:z.string().uuid(),accounts:accountIds}),
  z.object({action:z.literal("assignAccount"),accountId:z.string().uuid(),streamers:z.array(z.string().uuid()).max(500).transform(x=>[...new Set(x)])}),
  // Edits a streamer: display name, channel URL, whether it is clipped, and (optionally) which accounts post its clips.
- z.object({action:z.literal("editStreamer"),id:z.string().uuid(),name:z.string().trim().min(1).max(80),url:z.string().max(500),status:z.enum(["armed","paused","stopped"]).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),clipText:clipTextInput.optional(),postingRules:z.record(z.string(),z.unknown()).nullable().optional(),viewerClips:streamerViewerClipsSchema.optional(),dailyLimit:z.number().int().min(1).max(100).nullable().optional()}),
+ z.object({action:z.literal("editStreamer"),id:z.string().uuid(),name:z.string().trim().min(1).max(80),url:z.string().max(500),status:z.enum(["armed","paused","stopped"]).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),clipText:clipTextInput.optional(),postingRules:z.record(z.string(),z.unknown()).nullable().optional(),viewerClips:streamerViewerClipsSchema.optional(),dailyLimit:z.number().int().min(1).max(100).nullable().optional(),intervalSeconds:z.number().int().min(0).max(60).nullable().optional()}),
  // Viewers' Twitch clips waiting for a decision ("ask me first"): make them into clips, or dismiss them.
  z.object({action:z.literal("viewerClips"),op:z.enum(["make","dismiss"]),ids:z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).min(1).max(100).transform(x=>[...new Set(x)])}),
  // Clips from a whole-stream recording: one moment picked in the player (seconds into it), or the best few.
@@ -179,7 +180,7 @@ export async function GET(request:Request){
   const account={twitch:twitchSignIn(),twitchLogin:twitchLink?.login??(twitchLink?"":null),google:googleSignIn(),googleEmail:googleLink?.email??null,session:await signedInWithApp()};
   // Settings → Plan (lib/plans.mjs): only with billing on. The first look starts a new workspace's trial.
   const plan=billingOn(env)?await workspaceStanding(db,owner).then(({standing,customer})=>({...standing,canManage:!!customer,usage:{channels:s.results.length,accounts:a.results.filter(x=>x.status==="connected").length},plans:PLANS})).catch(error=>{console.error("Billing lookup failed",error);return null;}):null;
-  const settings=p?{...prefs,dailyLimit:p.daily_limit,captions:!!p.captions,destinations:JSON.parse(String(p.destinations)),captionTemplate:p.caption_template,aiCaptions:!!p.ai_captions,captionNotes:p.caption_notes,transcribe:p.transcribe===undefined?true:!!p.transcribe,hooks:p.hooks==null?true:!!p.hooks,importClips:Number(p.import_clips??0),viewerClips:readViewerClips(p.viewer_clips),clipCommand:p.clip_command??defaults.clipCommand,learn:p.learn===undefined?true:!!p.learn,weeklyHighlights:!!p.weekly_highlights,worker:readWorkerSettings(p.worker_settings),discordAlerts:!!p.discord_webhook_enc,alertError:p.alert_error??null,style:parse(p.style)}:{...defaults,style:null};
+  const settings=p?{...prefs,dailyLimit:p.daily_limit,captions:!!p.captions,destinations:JSON.parse(String(p.destinations)),captionTemplate:p.caption_template,aiCaptions:!!p.ai_captions,captionNotes:p.caption_notes,transcribe:p.transcribe===undefined?true:!!p.transcribe,hooks:p.hooks==null?true:!!p.hooks,importClips:Number(p.import_clips??0),viewerClips:readViewerClips(p.viewer_clips),clipCommand:p.clip_command??defaults.clipCommand,intervalSeconds:Number(p.interval_seconds??0),learn:p.learn===undefined?true:!!p.learn,weeklyHighlights:!!p.weekly_highlights,worker:readWorkerSettings(p.worker_settings),discordAlerts:!!p.discord_webhook_enc,alertError:p.alert_error??null,style:parse(p.style)}:{...defaults,style:null};
   return Response.json({user:user.displayName,account,plan,rejectReasons:Object.fromEntries(rr.results.map(x=>[x.reason,x.n])),
    textStyles:ts.results.flatMap(x=>{try{return [{id:x.id,name:x.name,style:readTextStyle(JSON.parse(x.style))}];}catch{return [];}}),streamers,settings,events:e.results,engine,accounts:a.results.map(({options,...x})=>({...x,options:readOptions(options)})),posts:po.results,publishing:{instagram:!!instagramConfig(env),zernio:keys.length>0||site,zernioSource:keys.length?"workspace":site?"site":null,zernioKeys:keys,canSaveKey:!!env.TOKEN_KEY,ai:aiCaptionsAvailable(env),socialCaptions:socialCaptionsAvailable(env)},clips:c.results.map(clipRowWith(viewProfiles(s.results))),moreClips:c.results.length===CLIPS_PAGE,storage:!!bucket(),backgrounds:(await db.prepare("SELECT id,name,size,duration,content_type,created_at FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all()).results,
    // Whole-stream recordings (their heat strips load with GET /api/recordings/<id>) and clips asked for from them.
@@ -217,6 +218,17 @@ export async function POST(request:Request){
    // Adding a streamer means "start clipping them": automation is switched on for the workspace.
    statements.push(db.prepare("INSERT INTO preferences (owner,mode,control) VALUES (?,'review','running') ON CONFLICT(owner) DO UPDATE SET control='running'").bind(owner));
    message="Added "+name+" from "+channel.platform+". "+(payload.captureMode==="record"?"Their whole stream is recorded as soon as they go live, and clipped when it ends":payload.captureMode==="both"?"Clipping and recording start as soon as they go live":"Clipping starts as soon as they go live")+(linked.length?" and clips post to "+linked.map(a=>"@"+a.username).join(", ")+".":".");
+  }
+  if(payload.action==="markLiveClip"){
+   const streamer=await db.prepare("SELECT name,status,live_status,live_checked_at,capture_mode FROM streamers WHERE id=? AND owner=?").bind(payload.streamerId,owner).first<{name:string;status:string;live_status:string|null;live_checked_at:string|null;capture_mode:string|null}>();
+   if(!streamer)return Response.json({error:"Streamer not found."},{status:404});
+   const checked=streamer.live_checked_at?Date.parse(streamer.live_checked_at):0;
+   if(streamer.status!=="armed"||!["live","recording"].includes(streamer.live_status??"")||!checked||Date.now()-checked>5*60_000)return Response.json({error:"This channel isn't confirmed live right now. Refresh and try again when it is live."},{status:409});
+   const pending=await db.prepare("SELECT count(*) AS n FROM live_clip_marks WHERE owner=? AND streamer_id=? AND state='queued'").bind(owner,payload.streamerId).first<{n:number}>();
+   if((pending?.n??0)>=20)return Response.json({error:"Too many marked moments are waiting for the worker. Try again shortly."},{status:429});
+   const markId=crypto.randomUUID();
+   statements.push(db.prepare("INSERT INTO live_clip_marks (id,owner,streamer_id,requested_at,state,created_at,updated_at) VALUES (?,?,?,?,'queued',?,?)").bind(markId,owner,payload.streamerId,iso,iso,iso));
+   message="Marked a moment on "+streamer.name+". The worker will clip around it"+(streamer.capture_mode==="record"?" when the stream ends.":".");
   }
   if(payload.action==="status"||payload.action==="remove"){
    const streamer=await db.prepare("SELECT name FROM streamers WHERE id=? AND owner=?").bind(payload.id,owner).first();
@@ -273,6 +285,7 @@ export async function POST(request:Request){
    if(payload.viewerClips!==undefined){const own=readStreamerViewerClips(payload.viewerClips);statements.push(db.prepare("UPDATE streamers SET viewer_clips=? WHERE id=? AND owner=?").bind(Object.keys(own).length?JSON.stringify(own):null,payload.id,owner));}
    // The streamer's own daily clip limit; null follows the workspace's. It counts today's clips from now on.
    if(payload.dailyLimit!==undefined)statements.push(db.prepare("UPDATE streamers SET daily_limit=? WHERE id=? AND owner=?").bind(payload.dailyLimit,payload.id,owner));
+   if(payload.intervalSeconds!==undefined)statements.push(db.prepare("UPDATE streamers SET interval_seconds=? WHERE id=? AND owner=?").bind(payload.intervalSeconds,payload.id,owner));
    if(payload.postingRules!==undefined){const rules=payload.postingRules&&readRules(payload.postingRules);statements.push(db.prepare("UPDATE streamers SET posting_rules=? WHERE id=? AND owner=?").bind(rules&&JSON.stringify(rules)!==JSON.stringify(emptyRules())?JSON.stringify(rules):null,payload.id,owner));}
    if(payload.accounts){
     const linked=await ownAccounts(payload.accounts);
@@ -309,6 +322,7 @@ export async function POST(request:Request){
    if(s.importClips!==undefined)statements.push(db.prepare("UPDATE preferences SET import_clips=? WHERE owner=?").bind(s.importClips,owner));
    if(s.viewerClips!==undefined)statements.push(db.prepare("UPDATE preferences SET viewer_clips=? WHERE owner=?").bind(JSON.stringify(readViewerClips(s.viewerClips)),owner));
    if(s.clipCommand!==undefined)statements.push(db.prepare("UPDATE preferences SET clip_command=? WHERE owner=?").bind(s.clipCommand,owner));
+   if(s.intervalSeconds!==undefined)statements.push(db.prepare("INSERT INTO preferences (owner,mode,interval_seconds) VALUES (?,'review',?) ON CONFLICT(owner) DO UPDATE SET interval_seconds=excluded.interval_seconds").bind(owner,s.intervalSeconds));
    if(s.learn!==undefined)statements.push(db.prepare("UPDATE preferences SET learn=? WHERE owner=?").bind(Number(s.learn),owner));
    if(s.weeklyHighlights!==undefined)statements.push(db.prepare("UPDATE preferences SET weekly_highlights=? WHERE owner=?").bind(Number(s.weeklyHighlights),owner));
    // Settings → This PC; an empty object hands every choice back to the worker's own setup.
