@@ -21,6 +21,7 @@
 .form-body textarea{width:100%;margin-top:9px;resize:vertical}
 /* Routing: which accounts post which streamer */
 .account-picker{display:flex;flex-direction:column;gap:9px;margin-top:11px}
+.account-picker-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:2px}
 .account-picker label{display:flex;align-items:center;gap:10px;font-size:14px;color:#d3dce7;border:1px solid #2c3642;border-radius:7px;padding:9px 11px;cursor:pointer}
 .account-picker label:has(input:checked){border-color:#4b6638;background:#1c2519}
 .account-picker .brand{width:24px;height:24px;font-size:15px}
