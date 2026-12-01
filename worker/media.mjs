@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { channelUrl, clipHash, clipTextFor, cookieArgs, probeResult, tiktokRoom, tiktokRoomUrl } from "./core.mjs";
 import { candidateWindows, chooseMoment, pickWindow, snapToSentences, speechCueSeconds } from "./highlights.mjs";
 import { defaultEdit, defaultStyle, maskWord, normalizeStyle } from "./edit.mjs";
-import { encodeTimeout, findPhonePicture, renderClip, videoInfo } from "./render.mjs";
+import { encodeTimeout, findPhonePicture, hasAudio, renderClip, videoInfo } from "./render.mjs";
 import { applyAutomaticHook } from "./hooks.mjs";
 import { transcribe as whisper } from "./whisper.mjs";
 const run=promisify(execFile);
@@ -189,6 +189,7 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     else await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-ss",String(from),"-i",raw,"-t",String(to-from),"-vf","scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2","-c:v","libx264","-preset","veryfast","-crf","23","-maxrate","3000k","-bufsize","6000k","-g","30","-c:a","aac","-b:a","128k","-movflags","+faststart",source],{signal,timeout:encodeTimeout(to-from)}).done;
     took("source");
     const info=await videoInfo(source,signal);
+    const sourceHasAudio=await hasAudio(source,signal);
     // "writing": how much longer the writer took than the encode.
     const ai=await writing;
     if(writer)took("writing");
@@ -219,9 +220,11 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     if(chatWindow.length&&Math.max(...chatWindow)>=Math.max(3,typicalChat*2.5))evidence.push("chat");
     if(windowRange(speech,start,end).some(x=>x>0))evidence.push("speech");
     if(windowRange(visual,start,end).some(x=>x>0))evidence.push("visual");
-    const signals={...sourceSignals(energy,chat,from,to),messages:sourceMessages(messages,from,to),evidence,...(Number.isFinite(rating)&&{rating}),...(chatLift!==null&&{chatLift}),...(loudLift!==null&&{loudLift})};
+    const signals={...sourceSignals(energy,chat,from,to),messages:sourceMessages(messages,from,to),evidence,...(Number.isFinite(rating)&&{rating}),...(chatLift!==null&&{chatLift}),...(loudLift!==null&&{loudLift}),quality:{sourceWidth:info.width,sourceHeight:info.height,sourceHasAudio}};
     took("framing");
     const rendered=await renderClip(source,{edit,words,width:info.width,height:info.height,background:bg,energy:signals.energy,messages:signals.messages,quality:outputQuality},join(dir,"clip.mp4"),signal);
+    const outputInfo=await videoInfo(join(dir,"clip.mp4"),signal);
+    signals.quality.outputWidth=outputInfo.width;signals.quality.outputHeight=outputInfo.height;
     const sourceBytes=await readFile(source);
     const meta={edit,words,...(ai?.caption&&{postCaption:ai.caption}),signals,source:{width:info.width,height:info.height,duration:Math.round((info.duration||to-from)*100)/100,face,content},sourceSha:clipHash(sourceBytes),sourceSize:sourceBytes.length};
     await writeFile(join(dir,"meta.json"),JSON.stringify(meta));
