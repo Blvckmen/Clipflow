@@ -13,16 +13,23 @@ export function PostClipForm({ accounts, posts, linked, rendering, busy, brand, 
   brand: (name: string) => ReactNode; platformName: (platform: string) => string; onPost: (ids: string[], draft: boolean, schedule?: PostSchedule) => void;
 }) {
   const [whenValue, setWhen] = useState<PostWhenValue>({ mode: "now" }), schedule = toSchedule(whenValue);
-  const latest = (id: string) => posts.filter(p => p.account_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const inFlight = (id: string) => posts.some(p => p.account_id === id && (p.state === "queued" || p.state === "processing"));
   // Start with the accounts this streamer posts to, leaving out any already busy with this clip.
   const [chosen, setChosen] = useState<string[]>(() => accounts.filter(a => linked.includes(a.id) && a.status === "connected" && !inFlight(a.id)).map(a => a.id));
+  const latest = (id: string) => posts.filter(p => p.account_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const selectable = accounts.filter(a => a.status === "connected" && !inFlight(a.id));
+  const allSelected = selectable.length > 0 && selectable.every(a => chosen.includes(a.id));
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const anyPosted = chosen.some(id => posts.some(p => p.account_id === id && p.state === "published"));
   if (!accounts.length) return <div className="subtle-note">Connect an account under Publishing → Accounts to post clips.</div>;
   const tiktokChosen = chosen.filter(id => accounts.find(a => a.id === id)?.platform === "tiktok").length;
   return <form className="form-body" onSubmit={e => { e.preventDefault(); onPost(chosen, false, schedule); }}>
-    <div className="account-picker post-picker">{accounts.map(a => {
+    <div className="account-picker post-picker">
+      <div className="account-picker-actions">
+        <button type="button" className="secondary" disabled={!selectable.length || allSelected} onClick={() => setChosen([...new Set([...chosen, ...selectable.map(a => a.id)])])}>Select all</button>
+        <button type="button" className="secondary" disabled={!chosen.length} onClick={() => setChosen([])}>Deselect all</button>
+      </div>
+      {accounts.map(a => {
       const p = latest(a.id), busyHere = inFlight(a.id), off = a.status !== "connected";
       const note = off ? "Reconnect needed" : busyHere ? "On its way" : p?.state === "published" ? "Posted " + (p.published_at ? when(p.published_at) : "") : p?.state === "failed" ? "Last attempt failed" : p?.state === "review" ? "Held for review (daily limit reached); posting queues it" : p?.state === "skipped" ? "Skipped" : "Not posted yet";
       return <label key={a.id} className={busyHere || off ? "disabled" : ""}>
@@ -30,7 +37,8 @@ export function PostClipForm({ accounts, posts, linked, rendering, busy, brand, 
         {brand(platformName(a.platform))}
         <span>@{a.username}<small>{note}{p?.state === "published" && p.permalink && <> · <a href={p.permalink} target="_blank" rel="noreferrer">view <ExternalLink size={10} /></a></>}</small></span>
       </label>;
-    })}</div>
+      })}
+    </div>
     {rendering && <div className="subtle-note">Your latest edit is still rendering. The post waits for it, so the new version goes out.</div>}
     {anyPosted && <div className="subtle-note">This posts a new copy; the earlier post stays up. Platforms may refuse identical post text within a day, so consider changing it in the editor first.</div>}
     <PostWhen value={whenValue} onChange={setWhen} />
