@@ -108,6 +108,9 @@ export function validateControl(c) {
   if (!Array.isArray(c.autocuts) || c.autocuts.length > 3) throw new Error("Invalid autocuts");
   for (const a of c.autocuts) if (!/^[0-9a-f-]{36}$/i.test(a?.id) || !Array.isArray(a.shots) || !a.shots.length || a.shots.length > 46 || !a.streamers || typeof a.streamers !== "object"
     || a.shots.some(s => !/^[0-9a-f-]{36}$/i.test(s?.clip) || !Number.isFinite(s.start) || !Number.isFinite(s.end) || s.start < 0 || s.end <= s.start || s.end > 600)) throw new Error("Invalid autocut");
+  c.autocutPaused ??= false;
+  if (typeof c.autocutPaused !== "boolean") throw new Error("Invalid AutoCut pause setting");
+  c.autocutCancelled = Array.isArray(c.autocutCancelled) ? c.autocutCancelled.filter(id => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)).slice(0, 50) : [];
   // Clips to make in another language for accounts that post in it; older dashboards send none.
   c.translations ??= [];
   if (!Array.isArray(c.translations) || c.translations.length > 20) throw new Error("Invalid translations");

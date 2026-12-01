@@ -422,7 +422,8 @@ function processJobs() {
 // Not alongside another job for the same clip (a re-render while its translation renders) or a second highlight video,
 // and not a live clip while automation or its streamer is paused: those wait for Resume (queuedClip in core.mjs).
 const isLiveClip = j => !j.kind && !j.fromRecording && j.streamer;
-const startable = j => !(isLiveClip(j) && queuedClip(config, j.streamer.id) === "hold") && ![...running].some(r => r.job.id === j.id || (j.kind === "highlight" && r.job.kind === "highlight"));
+const isAutocutJob = j => j.kind === "autocut" || j.reason === "autocut";
+const startable = j => !(config?.autocutPaused && isAutocutJob(j)) && !(isLiveClip(j) && queuedClip(config, j.streamer.id) === "hold") && ![...running].some(r => r.job.id === j.id || (j.kind === "highlight" && r.job.kind === "highlight"));
 async function lane() {
   while (!stopping) {
     // Fewer clips at once (Settings → This PC): a lane beyond the new number stops once its clip is done, rather than
@@ -1286,6 +1287,17 @@ function queueAutocuts(list) {
   }
   if (jobs.length) void processJobs();
 }
+function syncAutocutControls() {
+  const cancelled = new Set(config?.autocutCancelled ?? []);
+  if (!cancelled.size) return;
+  for (let i = jobs.length - 1; i >= 0; i--) {
+    const job = jobs[i];
+    if (!isAutocutJob(job) || !cancelled.has(job.id)) continue;
+    jobs.splice(i, 1); autocutsQueued.delete(job.id); store.remove(job.id);
+    if (job.dir) void rm(job.dir, { recursive: true, force: true });
+  }
+  for (const slot of running) if (isAutocutJob(slot.job) && cancelled.has(slot.job.id)) slot.controller.abort();
+}
 const reportAutocut = (id, body) => api("/api/worker/autocuts/" + id, { method: "POST", body: JSON.stringify(body) }).catch(error => console.warn("AutoCut report deferred:", error.message));
 async function autocutJob(job) {
   const controller = new AbortController(), scratch = join(dataDir, "autocuts", job.id), untrack = track(job, controller);
@@ -1329,7 +1341,7 @@ async function autocutJob(job) {
     if (!controller.signal.aborted) {
       problem("Couldn't make AutoCut montage " + job.id.slice(0, 8) + ": " + error.message);
       await reportAutocut(job.id, { state: "failed", error: String(error.message).slice(0, 300) });
-    } else autocutsQueued.delete(job.id);
+    } else { autocutsQueued.delete(job.id); store.remove(job.id); }
   } finally {
     untrack();
     await rm(scratch, { recursive: true, force: true });
@@ -1536,6 +1548,7 @@ async function tick() {
   if (restartIfIdle()) return;
   await maybeUpdate();
   if (await stayStopped()) return;
+  syncAutocutControls();
   maybeCheckHealth();
   await resumeInterrupted();
   queueRenders(config?.renders);

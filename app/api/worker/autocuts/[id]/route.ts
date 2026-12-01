@@ -15,8 +15,8 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   if(!/^[0-9a-f-]{36}$/i.test(id)||!parsed.success)return Response.json({error:"Invalid body."},{status:400});
   const b=parsed.data,iso=new Date().toISOString();
   const row=b.state==="making"?await db.prepare("UPDATE autocuts SET state='making',updated_at=? WHERE id=? AND owner=? AND state IN ('queued','making') RETURNING id").bind(iso,id,owner).first()
-   :b.state==="done"?await db.prepare("UPDATE autocuts SET state='done',clip_id=?,error=NULL,updated_at=? WHERE id=? AND owner=? RETURNING id").bind(b.clipId,iso,id,owner).first()
-   :await db.prepare("UPDATE autocuts SET state='failed',error=?,updated_at=? WHERE id=? AND owner=? RETURNING id").bind(b.error.slice(0,300),iso,id,owner).first();
+   :b.state==="done"?await db.prepare("UPDATE autocuts SET state='done',clip_id=?,error=NULL,updated_at=? WHERE id=? AND owner=? AND state IN ('queued','making') RETURNING id").bind(b.clipId,iso,id,owner).first()
+   :await db.prepare("UPDATE autocuts SET state='failed',error=?,updated_at=? WHERE id=? AND owner=? AND state IN ('queued','making') RETURNING id").bind(b.error.slice(0,300),iso,id,owner).first();
   return row?Response.json({ok:true}):Response.json({error:"Montage not found."},{status:404});
  }catch(error){console.error("AutoCut report failed",error);return Response.json({error:"Not saved."},{status:503});}
 }

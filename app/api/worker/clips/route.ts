@@ -36,6 +36,10 @@ export async function POST(request:Request){
   // Reports are retried by the worker, so a repeated id is acknowledged without a second log entry.
   const existing=await db.prepare("SELECT owner FROM clips WHERE id=?").bind(clip.id).first<{owner:string}>();
   if(existing)return existing.owner===owner?Response.json({ok:true,duplicate:true}):Response.json({error:"Clip id conflict."},{status:409});
+  if(clip.reason==="autocut"){
+   const montage=await db.prepare("SELECT state FROM autocuts WHERE id=? AND owner=?").bind(clip.id,owner).first<{state:string}>();
+   if(montage?.state==="cancelled")return Response.json({error:"This AutoCut montage was stopped."},{status:410});
+  }
   // The publishing mode at arrival decides whether the clip waits for review: the streamer's own, else the workspace's.
   const prefs=await db.prepare("SELECT mode FROM preferences WHERE owner=?").bind(owner).first<{mode:string}>();
   // A workspace that never saved settings has no preferences row yet: it reviews first, like every new workspace.

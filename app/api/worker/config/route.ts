@@ -14,9 +14,9 @@ export async function GET(request:Request){
  try{
   const db=database(),owner=await workerOwner(request,db);
   if(!owner)return Response.json({error:"Invalid worker token."},{status:401});
-  const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac]=await Promise.all([
+  const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac,acCancelled]=await Promise.all([
    db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null}>(),
-   db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings FROM preferences WHERE owner=?").bind(owner).first(),
+   db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused FROM preferences WHERE owner=?").bind(owner).first(),
    // Edits saved in the dashboard that still need rendering, oldest request first.
    // signals: the source's loudness, for jump cuts and punch-in zooms.
    db.prepare("SELECT id,edit,edit_rev,transcript,source_meta,signals FROM clips WHERE owner=? AND render_state='queued' AND edit IS NOT NULL ORDER BY coalesce(rendered_at,created_at) LIMIT 5").bind(owner).all<{id:string;edit:string;edit_rev:number;transcript:string|null;source_meta:string|null;signals:string|null}>(),
@@ -38,6 +38,7 @@ export async function GET(request:Request){
    // The next AutoCut montage (lib/autocut.mjs), with the streamer of each clip in it. "making" is listed too, so a
    // worker that restarted mid-way picks it up again, until the clip it becomes (same id) has arrived.
    db.prepare("SELECT a.id,a.options,a.plan,(SELECT json_group_object(c.id,c.streamer_id) FROM clips c WHERE c.owner=a.owner AND c.id IN (SELECT json_extract(value,'$.clip') FROM json_each(a.plan,'$.shots'))) AS streamers FROM autocuts a INDEXED BY autocuts_owner_state WHERE a.owner=? AND a.state IN ('queued','making') AND NOT EXISTS (SELECT 1 FROM clips m WHERE m.id=a.id) ORDER BY a.created_at LIMIT 1").bind(owner).all<{id:string;options:string;plan:string;streamers:string|null}>(),
+   db.prepare("SELECT id FROM autocuts INDEXED BY autocuts_owner_state WHERE owner=? AND state='cancelled' AND updated_at>? ORDER BY updated_at DESC LIMIT 50").bind(owner,new Date(Date.now()-86_400_000).toISOString()).all<{id:string}>(),
   ]);
   const markExpiry=new Date(Date.now()-10*60_000).toISOString();
   await db.prepare("DELETE FROM live_clip_marks WHERE owner=? AND state='queued' AND created_at<?").bind(owner,markExpiry).run();
@@ -73,7 +74,7 @@ export async function GET(request:Request){
    backgrounds:b.results.map(({content_type,...x})=>({...x,kind:content_type.startsWith("image/")?"image":"video",type:content_type})),
    // Clips to translate for accounts that post in another language (lib/languages.ts): like renders, plus the caption.
    highlights:hl.results.map(x=>({id:x.id,clips:parse(x.clips)??[]})),
-   autocuts:ac.results.map(x=>({id:x.id,options:parse(x.options)??{},shots:parse(x.plan)?.shots??[],streamers:parse(x.streamers)??{}})),
+   autocuts:ac.results.map(x=>({id:x.id,options:parse(x.options)??{},shots:parse(x.plan)?.shots??[],streamers:parse(x.streamers)??{}})),autocutPaused:!!p?.autocut_paused,autocutCancelled:acCancelled.results.map(x=>x.id),
    translations:tr.results.map(x=>({id:x.clip_id,lang:x.lang,rev:x.rev,caption:x.source_caption,streamer:x.streamer,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
    renders:r.results.map(x=>({id:x.id,rev:x.edit_rev,edit:parse(x.edit),words:parse(x.transcript)??[],source:parse(x.source_meta),signals:parse(x.signals)})).filter(x=>x.edit),
   },{headers:{"Cache-Control":"private, no-store"}});

@@ -29,8 +29,11 @@ export async function GET(request:Request){
  const db=database(),q=new URL(request.url).searchParams,ids=(q.get("clips")??"").split(",").filter(id=>/^[0-9a-f-]{36}$/i.test(id)).slice(0,AUTOCUT.maxClips);
  if(!q.has("clips")){
   // A montage's clip has the montage's id, so one whose clip has arrived is ready even if the worker's report was lost.
-  const {results}=await db.prepare("SELECT a.id,a.title,CASE WHEN m.id IS NOT NULL THEN 'done' WHEN a.state='done' THEN 'making' ELSE a.state END AS state,m.id AS clip_id,a.error,a.created_at FROM autocuts a LEFT JOIN clips m ON m.id=a.id AND m.owner=a.owner WHERE a.owner=? ORDER BY a.created_at DESC LIMIT 20").bind(user.userId).all();
-  return Response.json({autocuts:results},{headers});
+  const [{results},prefs]=await Promise.all([
+   db.prepare("SELECT a.id,a.title,CASE WHEN m.id IS NOT NULL THEN 'done' WHEN a.state='done' THEN 'making' ELSE a.state END AS state,m.id AS clip_id,a.error,a.created_at FROM autocuts a LEFT JOIN clips m ON m.id=a.id AND m.owner=a.owner WHERE a.owner=? ORDER BY a.created_at DESC LIMIT 20").bind(user.userId).all(),
+   db.prepare("SELECT autocut_paused FROM preferences WHERE owner=?").bind(user.userId).first<{autocut_paused:number}>(),
+  ]);
+  return Response.json({autocuts:results,paused:!!prefs?.autocut_paused},{headers});
  }
  const opts=options.safeParse({mode:q.get("mode")??"montage",length:Number(q.get("length")??15),pace:q.get("pace")??"balanced"});
  if(!opts.success)return Response.json({error:"Choose a mode, length and pace."},{status:400});
@@ -38,6 +41,23 @@ export async function GET(request:Request){
  if(clips.length<AUTOCUT.minClips)return Response.json({error:"These clips no longer have their original video, so AutoCut can't use them."},{status:400});
  const plans=[0,1].map(v=>planAutocut(clips,opts.data,v));
  return Response.json({plans,clips:clips.map(c=>({id:c.id,streamer:c.streamer}))},{headers});
+}
+
+export async function PATCH(request:Request){
+ const user=await currentUser();if(!user)return Response.json({error:"Sign in to use AutoCut."},{status:401});
+ const b=z.discriminatedUnion("action",[
+  z.object({action:z.literal("pause"),paused:z.boolean()}),
+  z.object({action:z.literal("stop"),id:z.string().uuid()}),
+ ]).safeParse(await request.json().catch(()=>null));
+ if(!b.success)return Response.json({error:"Invalid AutoCut control."},{status:400});
+ const db=database(),iso=new Date().toISOString();
+ if(b.data.action==="pause"){
+  await db.prepare("INSERT INTO preferences (owner,mode,autocut_paused) VALUES (?,'review',?) ON CONFLICT(owner) DO UPDATE SET autocut_paused=excluded.autocut_paused").bind(user.userId,Number(b.data.paused)).run();
+ }else{
+  const row=await db.prepare("UPDATE autocuts SET state='cancelled',error=NULL,updated_at=? WHERE id=? AND owner=? AND state IN ('queued','making') AND NOT EXISTS (SELECT 1 FROM clips WHERE clips.id=autocuts.id AND clips.owner=autocuts.owner) RETURNING id").bind(iso,b.data.id,user.userId).first();
+  if(!row)return Response.json({error:"This montage can no longer be stopped."},{status:409});
+ }
+ return Response.json({ok:true});
 }
 
 export async function POST(request:Request){
