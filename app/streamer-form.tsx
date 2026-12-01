@@ -102,16 +102,18 @@ export function StreamerForm({ streamer, hasAccounts, busy, workspaceMode, works
       <option value="paused">Paused: no recording; clips already caught wait until you enable it</option>
       <option value="stopped">Stopped: no recording; clips already caught are still made</option>
     </select></label>
+    <details className="advanced-options"><summary><span>Capture &amp; quality</span><small>Recording, intervals, resolution and limits</small></summary><div className="advanced-options-body">
     <label>When they go live<select value={mode} onChange={e => setMode(e.target.value)}>{Object.entries(captureModes).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <small>{mode === "clip" ? "Clips are cut while they stream." : mode === "record" ? "The whole stream is saved on your worker PC (about 1 to 3 GB an hour) and clipped when it ends. Pick your own clips under Channels → Recordings." : "Clips are cut while they stream, and the whole stream is saved so you can pick more later."}{mode !== (streamer.capture_mode ?? "clip") ? " Applies from their next stream." : ""}</small></label>
     <label>Daily clip limit<input type="number" min={1} max={100} placeholder={"Workspace setting (" + workspaceLimit + ")"} value={limit ?? ""} onChange={e => setLimit(e.target.value === "" ? null : Math.max(1, Math.min(100, Math.round(Number(e.target.value)))))} />
       <small>Most clips a day from this streamer (resets at midnight UTC). Leave empty to use Settings → Daily limit. Viewers&apos; Twitch clips have their own limit.</small></label>
     <label>Timestamp clips every<select value={interval ?? ""} onChange={e => setInterval(e.target.value === "" ? null : Number(e.target.value))}><option value="">Workspace setting</option><option value="0">Off</option>{[5,10,15,30,60].map(n=><option value={n} key={n}>{n} seconds</option>)}</select><small>Add a normal-length clip centered on a stream timestamp at this cadence. Leave on Workspace setting to follow Settings → Finding moments.</small></label>
     <label>Video quality<select value={quality ?? ""} onChange={e => setQuality(e.target.value ? e.target.value as OutputQuality : null)}><option value="">Workspace setting (Standard)</option>{Object.entries(outputQualityLabels).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select><small>Choose this channel&apos;s finished-clip quality, or leave it on the workspace setting.</small></label>
+    </div></details>
     <PublishModeField value={publish} onChange={setPublish} ws={workspaceMode} />
-    <ClipTextFields value={text} onChange={setText} ws={workspaceText} />
-    {twitch && <StreamerViewerClips value={viewer} onChange={setViewer} ws={workspaceViewer} />}
-    <PostingRulesFields value={rules} onChange={setRules} streamer={{ name: name.trim() || streamer.name, url: url.trim() || streamer.url, platform: streamer.platform }} />
+    <details className="advanced-options"><summary><span>Clip text</span><small>Transcription, subtitles and opening titles</small></summary><div className="advanced-options-body"><ClipTextFields value={text} onChange={setText} ws={workspaceText} /></div></details>
+    {twitch && <details className="advanced-options"><summary><span>Viewer clips</span><small>Import clips made by viewers on Twitch</small></summary><div className="advanced-options-body"><StreamerViewerClips value={viewer} onChange={setViewer} ws={workspaceViewer} /></div></details>}
+    <details className="advanced-options"><summary><span>Posting rules</span><small>Credits, campaign requirements and clip length</small></summary><div className="advanced-options-body"><PostingRulesFields value={rules} onChange={setRules} streamer={{ name: name.trim() || streamer.name, url: url.trim() || streamer.url, platform: streamer.platform }} /></div></details>
     {hasAccounts && <div><span className="field-label">Post clips to</span>{picker(accounts, setAccounts)}<small className="field-note">Leave all unticked to keep this streamer&apos;s clips in your library only.</small></div>}
     <button className="primary" type="submit" disabled={busy || !name.trim() || !url.trim()}>{busy ? <Loader2 size={15} className="spin" /> : <Check size={15} />}Save changes</button>
   </form>;
