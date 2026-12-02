@@ -64,6 +64,15 @@ export async function hasAudio(file, signal) {
   } catch { return false; }
 }
 
+// Samples two frames a second after rendering so a black flash, freeze or intentional fade shorter than this
+// threshold doesn't create a noisy warning. null means ffmpeg couldn't inspect the file.
+export async function hasSustainedBlack(file, signal) {
+  try {
+    const { stderr } = await run("ffmpeg", ["-hide_banner", "-i", file, "-vf", "fps=2,blackdetect=d=1:pix_th=0.10", "-an", "-sn", "-f", "null", "-"], { signal, timeout: 90_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+    return /black_start:[\d.]+\s+black_end:[\d.]+\s+black_duration:(?!0(?:\.0+)?\b)[\d.]+/.test(stderr);
+  } catch { return null; }
+}
+
 // Writes the rendered clip to `out`. Returns { sha, size, duration } (duration after any jump cuts). `background`
 // ({ path, start }) is the split-screen video, looped from `start` seconds; without it split screen renders as the
 // blurred fill. `energy` is the source's per-second loudness (the clip's signals), for jump cuts and punch-ins.

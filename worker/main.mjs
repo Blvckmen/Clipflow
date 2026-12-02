@@ -65,7 +65,10 @@ const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 function momentThreshold(settings,id){
   const s=momentSettings(settings,id),preset=s.momentPreset??settings?.momentPreset??"balanced",sensitivity=s.momentSensitivity??settings?.momentSensitivity??55,feedback=s.feedback??{};
   const presetBias={more:-2,balanced:0,best:2}[preset]??0,feedbackBias=clamp(((feedback.notInteresting??0)-(feedback.good??0)-(feedback.missed??0))*0.1,-1.5,1.5);
-  return clamp(Math.round(tuning.minRating+presetBias+(50-sensitivity)/25+feedbackBias),1,10);
+  const decisions=(feedback.accepted??0)+(feedback.rejected??0),rejectionRate=decisions?(feedback.rejected??0)/decisions:0;
+  // Only human review decisions tune this extra nudge: automatic approvals are not treated as proof of quality.
+  const reviewBias=decisions>=8?(rejectionRate>=0.4?0.75:rejectionRate<=0.1?-0.25:0):0;
+  return clamp(Math.round(tuning.minRating+presetBias+(50-sensitivity)/25+feedbackBias+reviewBias),1,10);
 }
 // How often a live Twitch channel is asked for the clips viewers just made (each becomes a trigger, see crowdMoments in
 // triggers.mjs). 0 turns it off. Needs the worker's Twitch app (the same one viewers' clips use).

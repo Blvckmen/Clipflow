@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { channelUrl, clipHash, clipTextFor, cookieArgs, probeResult, tiktokRoom, tiktokRoomUrl } from "./core.mjs";
 import { candidateWindows, chooseMoment, pickWindow, snapToSentences, speechCueSeconds } from "./highlights.mjs";
 import { defaultEdit, defaultStyle, maskWord, normalizeStyle } from "./edit.mjs";
-import { encodeTimeout, findPhonePicture, hasAudio, renderClip, videoInfo } from "./render.mjs";
+import { encodeTimeout, findPhonePicture, hasAudio, hasSustainedBlack, renderClip, videoInfo } from "./render.mjs";
 import { applyAutomaticHook } from "./hooks.mjs";
 import { transcribe as whisper } from "./whisper.mjs";
 const run=promisify(execFile);
@@ -224,7 +224,7 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     took("framing");
     const rendered=await renderClip(source,{edit,words,width:info.width,height:info.height,background:bg,energy:signals.energy,messages:signals.messages,quality:outputQuality},join(dir,"clip.mp4"),signal);
     const outputInfo=await videoInfo(join(dir,"clip.mp4"),signal);
-    signals.quality.outputWidth=outputInfo.width;signals.quality.outputHeight=outputInfo.height;
+    signals.quality.outputWidth=outputInfo.width;signals.quality.outputHeight=outputInfo.height;signals.quality.blackFrames=await hasSustainedBlack(join(dir,"clip.mp4"),signal);
     const sourceBytes=await readFile(source);
     const meta={edit,words,...(ai?.caption&&{postCaption:ai.caption}),signals,source:{width:info.width,height:info.height,duration:Math.round((info.duration||to-from)*100)/100,face,content},sourceSha:clipHash(sourceBytes),sourceSize:sourceBytes.length};
     await writeFile(join(dir,"meta.json"),JSON.stringify(meta));

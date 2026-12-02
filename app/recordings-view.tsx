@@ -10,7 +10,7 @@ const isUpload = (r: Recording) => r.source_url === "upload:" + r.id;
 const sourceName = (r: Recording) => { const link = r.source_url ? videoLink(r.source_url) as { platform: keyof typeof PLATFORM_NAMES } | null : null; return link ? PLATFORM_NAMES[link.platform] : null; };
 export type RecordingRequest = { id: string; recording_id: string; clip_id?: string | null; kind: "moment" | "best"; start: number | null; end: number | null; count: number | null; state: "queued" | "working" | "done" | "failed"; error: string | null; clips: number; created_at: string };
 type Moment = { start: number; end: number; score: number; why: string[] };
-type Signals = { step: number; energy: number[]; chat: number[]; moments?: Moment[] };
+type Signals = { step: number; energy: number[]; chat: number[]; moments?: Moment[]; capturedMoments?: {at:number;duration:number;reason:string}[] };
 type Mutate = (body: unknown) => Promise<false | { message: string }>;
 
 // h:mm:ss (or m:ss) for times into a recording.
@@ -104,17 +104,18 @@ export function RecordingsView({ recordings, requests, streamers, storage, busy,
 
 // The worker's suggested moments, best first: tick the ones worth posting and only those become clips. A moment
 // already asked for shows as such.
-function MomentPicks({ moments, recordingId, preview, requests, busy, mutate, onWatch }: {
-  moments: Moment[]; recordingId: string; preview: boolean; requests: RecordingRequest[]; busy: boolean; mutate: Mutate; onWatch: (t: number) => void;
+function MomentPicks({ moments, captured, recordingId, preview, requests, busy, mutate, onWatch }: {
+  moments: Moment[]; captured:{at:number;duration:number;reason:string}[]; recordingId: string; preview: boolean; requests: RecordingRequest[]; busy: boolean; mutate: Mutate; onWatch: (t: number) => void;
 }) {
   const [picked, setPicked] = useState<number[]>([]);
   const asked = (m: Moment) => requests.some(q => q.kind === "moment" && q.start === m.start && q.end === m.end && q.state !== "failed");
   const toggle = (s: number) => setPicked(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s]);
-  const chosen = moments.filter(m => picked.includes(m.start) && !asked(m));
+  const missed = moments.filter(m => !captured.some(c=>Math.abs(c.at-(m.start+m.end)/2)<Math.max(c.duration,m.end-m.start)/2+12));
+  const chosen = missed.filter(m => picked.includes(m.start) && !asked(m));
   return <div className="moment-picks">
-    <div className="moment-picks-head"><div><strong>Suggested moments</strong><small>Where the audio, chat{moments.some(m => m.why.some(w => w.endsWith("on screen"))) ? " and the game's own banners" : ""} stood out. Tick the ones to clip.</small></div>
+    <div className="moment-picks-head"><div><strong>Possible missed moments</strong><small>Strong audio, chat{moments.some(m => m.why.some(w => w.endsWith("on screen"))) ? " and on-screen" : ""} moments that do not appear to overlap your live clips. This timestamp match is approximate.</small></div>
       <button className="primary" disabled={busy || !chosen.length} onClick={async () => { if (await mutate({ action: "makeClips", recordingId, moments: chosen.map(m => ({ start: m.start, end: m.end })) })) setPicked([]); }}><Scissors size={15} />Clip {chosen.length || ""} selected</button></div>
-    <div className="moment-grid">{moments.map((m, i) => { const done = asked(m), on = done || picked.includes(m.start);
+    {!missed.length?<p className="muted">No likely missed moments found in the current suggestions.</p>:<div className="moment-grid">{missed.map((m, i) => { const done = asked(m), on = done || picked.includes(m.start);
       return <div key={m.start} className={"moment-card" + (on ? " on" : "")}>
         <label className="moment-thumb">
           {preview ? <video src={"/api/recordings/" + recordingId + "/preview#t=" + (m.start + Math.min(5, (m.end - m.start) / 3))} preload="metadata" muted playsInline tabIndex={-1} /> : <span className="moment-thumb-empty"><Film size={20} /></span>}
@@ -126,7 +127,7 @@ function MomentPicks({ moments, recordingId, preview, requests, busy, mutate, on
           <span className="moment-why">{m.why.map(w => <em key={w} className={w.endsWith("on screen") ? "screen" : undefined}>{w}</em>)}</span>
           <span className="moment-actions"><button type="button" className="text-button" onClick={() => onWatch(m.start)}><Clock3 size={12} />Watch</button>{done && <small className="muted">Asked for</small>}</span>
         </div>
-      </div>; })}</div>
+      </div>; })}</div>}
   </div>;
 }
 
@@ -205,7 +206,7 @@ function RecordingPlayer({ r, requests, storage, busy, workerOnline, duration, m
         </div>
         <div className="heat-legend"><span><i className="loud" />Loudness</span>{signals?.chat.some(c => c > 0) && <span><i className="chat" />Chat activity</span>}<span className="muted">At {clock(at)} of {clock(total)}</span></div>
       </div>}
-      {ready && !!signals?.moments?.length && <MomentPicks moments={signals.moments} recordingId={r.id} preview={r.preview} requests={requests} busy={busy} mutate={mutate} onWatch={seek} />}
+      {ready && !!signals?.moments?.length && <MomentPicks moments={signals.moments} captured={signals.capturedMoments??[]} recordingId={r.id} preview={r.preview} requests={requests} busy={busy} mutate={mutate} onWatch={seek} />}
       {ready && (r.transcript ? <TranscriptSearch recordingId={r.id} total={total} duration={duration} busy={busy} mutate={mutate} onWatch={seek} /> : <div className="subtle-note"><Search size={14} /> Searching what was said becomes available once the worker PC has transcribed this recording. It does that when it has nothing else to do, so a long stream can take a few hours.</div>)}
       {ready && <div className="moment-picker">
         <div className="moment-fields">

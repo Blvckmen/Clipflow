@@ -9,7 +9,8 @@ import { deleteAccount, deletePost, verifyKey, VIDEO_PLATFORMS, ZernioError } fr
 import { syncZernioAccounts } from "../../../lib/zernio-sync";
 import { optionsSchema, readOptions } from "../../../lib/account-options";
 import { decrypt, encrypt } from "../../../lib/secure";
-import { defaultStyle, normalizeStyle, withTextStyle } from "../../../worker/edit.mjs";
+import { canvas, defaultStyle, hookPlacement, normalizeStyle, withTextStyle } from "../../../worker/edit.mjs";
+import { layoutWarnings } from "../../editor/warnings.mjs";
 import { applyAutomaticHook } from "../../../worker/hooks.mjs";
 import { MAX_TEXT_STYLE_BYTES, MAX_TEXT_STYLES, applyTextStyle, readTextStyle, styleName } from "../../../worker/text-style.mjs";
 // A saved clip edit, as far as the bulk text actions read it (worker/edit.mjs has the whole shape).
@@ -129,18 +130,28 @@ const parse=(json:unknown)=>{try{return typeof json==="string"?JSON.parse(json):
 // The library's clips, newest first, CLIPS_PAGE at a time: the dashboard loads the newest page, and ?before=<created_at>
 // pages further back ("Load older clips"), read through the clips_owner_created index.
 const CLIPS_PAGE=200;
-const CLIPS_SQL="SELECT c.id,c.streamer_id,c.created_at,c.duration,c.captions,c.size,c.file_key IS NOT NULL AS stored,c.review,c.reason,c.moment_feedback,json_extract(c.signals,'$.evidence') AS evidence,json_extract(c.signals,'$.quality') AS quality,json_extract(c.signals,'$.rating') AS moment_rating,(c.edit IS NOT NULL OR c.file_key IS NOT NULL) AS editable,c.edit IS NULL AS legacy,c.post_caption,c.caption_source,c.source_key IS NOT NULL AS source_stored,c.render_state,c.render_error,c.rendered_at,c.edit_rev,c.thumb_rev,json_extract(c.signals,'$.score') AS score,s.name AS streamer,(SELECT json_group_object(p.account_id,p.state) FROM posts p WHERE p.clip_id=c.id AND p.round=(SELECT MAX(q.round) FROM posts q WHERE q.clip_id=p.clip_id AND q.account_id=p.account_id)) AS targets,(SELECT json_group_array(json_array(p.platform,p.views)) FROM posts p WHERE p.clip_id=c.id AND p.state='published' AND p.views IS NOT NULL) AS measured FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner";
+const CLIPS_SQL="SELECT c.id,c.streamer_id,c.created_at,c.duration,c.captions,c.size,c.file_key IS NOT NULL AS stored,c.review,c.reason,c.moment_feedback,json_extract(c.signals,'$.evidence') AS evidence,json_extract(c.signals,'$.quality') AS quality,json_extract(c.signals,'$.rating') AS moment_rating,c.edit AS edit_json,(c.edit IS NOT NULL OR c.file_key IS NOT NULL) AS editable,c.edit IS NULL AS legacy,c.post_caption,c.caption_source,c.source_key IS NOT NULL AS source_stored,c.render_state,c.render_error,c.rendered_at,c.edit_rev,c.thumb_rev,json_extract(c.signals,'$.score') AS score,s.name AS streamer,(SELECT json_group_object(p.account_id,p.state) FROM posts p WHERE p.clip_id=c.id AND p.round=(SELECT MAX(q.round) FROM posts q WHERE q.clip_id=p.clip_id AND q.account_id=p.account_id)) AS targets,(SELECT json_group_array(json_array(p.platform,p.views)) FROM posts p WHERE p.clip_id=c.id AND p.state='published' AND p.views IS NOT NULL) AS measured FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner";
 // Each streamer's view profile (streamers.learned.views, lib/insights.mjs), by streamer id, for the score below.
 type ViewProfile={median:number;platforms:Record<string,number>;reasons:Record<string,{lift:number;n:number}>};
 const viewProfiles=(rows:Record<string,unknown>[])=>new Map(rows.map(r=>[String(r.id),(parse(r.learned as string|null) as {views?:ViewProfile}|null)?.views] as const).filter((e):e is readonly [string,ViewProfile]=>!!e[1]));
 // The score made when the clip arrived (or from its reason, for older clips), then adjusted by what views have taught
 // about this streamer: how this kind of moment does for them, and once posted, the clip's own views
 // (lib/virality.mjs learnedScore). Worked out here, so every clip's score follows the latest numbers without rewrites.
-const clipRowWith=(profiles:Map<string,ViewProfile>)=>({measured,...x}:Record<string,unknown>)=>{
+const qualityWarnings=(raw:unknown)=>{
+ try{
+  const e=JSON.parse(String(raw??"")) as {frame:Record<string,unknown>;captions:{on:boolean;y:number;size:number};hook:{on?:boolean;text?:string;x:number;y:number;size:number;align?:string}};
+  const {W,H}=canvas(e.frame),cap=e.captions,hook=e.hook;
+  const caption=cap?.on?{left:40,right:W-40,top:cap.y*H-cap.size*2,bottom:cap.y*H+cap.size*2}:null;
+  let title=null;
+  if(hook?.on!==false&&hook?.text){const hp=hookPlacement(e),width=Math.min(hp.wrap,Math.max(80,Math.max(...hook.text.split("\n").map(t=>t.length))*hp.size*.58)),height=hook.text.split("\n").length*hp.size*1.25,left=hook.align==="left"?hp.x-hp.wrap/2:hook.align==="right"?hp.x+hp.wrap/2-width:hp.x-width/2;title={left,right:left+width,top:hp.y,bottom:hp.y+height};}
+  return layoutWarnings({W,H},{hook:title,captions:caption},{top:120,right:110,bottom:300});
+ }catch{return [];}
+};
+const clipRowWith=(profiles:Map<string,ViewProfile>)=>({measured,edit_json,...x}:Record<string,unknown>)=>{
  const reason=x.reason as string|null,base=typeof x.score==="number"?x.score:viralityScore({reason});
  const profile=profiles.get(String(x.streamer_id)),posted=(parse(measured as string|null) as [string,number][]|null)??[];
  const learned=profile?learnedScore(base,{reason,reasonLift:reason?profile.reasons?.[reason]:undefined,ratios:posted.map(([platform,views])=>viewRatio(views,platform,profile))}):{score:base,why:null};
- return {...x,score:learned.score,scoreWhy:learned.why,evidence:parse(x.evidence as string|null)??[],quality:parse(x.quality as string|null),targets:parse(x.targets as string|null)??{},captions:!!x.captions,stored:!!x.stored,editable:!!x.editable,legacy:!!x.legacy,source_stored:!!x.source_stored};
+ return {...x,score:learned.score,scoreWhy:learned.why,evidence:parse(x.evidence as string|null)??[],quality:parse(x.quality as string|null),qualityWarnings:qualityWarnings(edit_json),targets:parse(x.targets as string|null)??{},captions:!!x.captions,stored:!!x.stored,editable:!!x.editable,legacy:!!x.legacy,source_stored:!!x.source_stored};
 };
 export async function GET(request:Request){
  const user=await currentUser();if(!user)return Response.json({error:"Sign in to open your dashboard.",signIn:signInPath()},{status:401});
