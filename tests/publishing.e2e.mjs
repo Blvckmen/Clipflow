@@ -1,5 +1,5 @@
-// End-to-end test of Instagram publishing against the real built Worker (wrangler dev, local D1 and R2) and a
-// fake Instagram. Run after `npm run build` and applying migrations locally:  npm run test:publishing
+// End-to-end test of the publisher and the rest of the site against the real built Worker (local D1 and R2), posting
+// through a fake Zernio. Run after `npm run build` and applying migrations locally:  npm run test:publishing
 // It signs in with Sites-style identity headers (the default AUTH_MODE), so it never touches production.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, openSync } from "node:fs";
 import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { startFakeInstagram } from "./fake-instagram.mjs";
+import { startFakeZernio } from "./fake-zernio.mjs";
 
 import { defaultEdit, defaultStyle } from "../worker/edit.mjs";
 
@@ -30,6 +30,11 @@ async function cron(advanceMs = 0) {
   assert.equal(r.status, 200, "publisher run failed: " + (await r.text()).slice(0, 600));
 }
 const fakeLog = async () => (await fetch("http://127.0.0.1:" + fake.port + "/__log")).json();
+const control = (path, body) => fetch("http://127.0.0.1:" + fake.port + path, { method: "POST", body: body && JSON.stringify(body) });
+// What reached the fake Zernio: every post sent, and the one sent for a clip (its video link names the clip).
+const sent = async () => (await fakeLog()).posts;
+const sentWith = async clipId => (await sent()).find(p => p.params.mediaItems[0].url.includes(clipId));
+const firstAccount = { _id: "acc-one", platform: "instagram", username: "clipflow_test", isActive: true };
 async function addClip(streamerId = streamer.id, extra = {}) {
   const bytes = randomBytes(6000), clip = { id: randomUUID(), streamerId, createdAt: new Date().toISOString(), duration: 30, captions: true, sha: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, reason: "chat", ...extra };
   assert.equal((await worker("/api/worker/clips", { method: "POST", body: JSON.stringify(clip) })).status, 200);
@@ -72,12 +77,11 @@ async function startFakeTwitch() {
 }
 
 before(async () => {
-  fake = await startFakeInstagram();
+  fake = await startFakeZernio();
   fakeTwitch = await startFakeTwitch();
   fakeStripe = await startFakeStripe();
 
-  const graph = "http://127.0.0.1:" + fake.port;
-  const vars = { STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", STRIPE_API_URL: fakeStripe.url, TWITCH_CLIENT_ID: "twitch-app", TWITCH_CLIENT_SECRET: "twitch-secret", TWITCH_AUTH_URL: fakeTwitch.url, TWITCH_API_URL: fakeTwitch.url, AUTH_MODE: "sites", ZERNIO_API_KEY: "", ENABLE_TEST_CRON: "1", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", INSTAGRAM_APP_ID: "test-app", INSTAGRAM_APP_SECRET: "test-secret", TOKEN_KEY: randomBytes(32).toString("base64"), MEDIA_KEY: randomBytes(32).toString("base64"), PUBLIC_URL: base, INSTAGRAM_AUTH_URL: graph, INSTAGRAM_API_URL: graph, INSTAGRAM_GRAPH_URL: graph };
+  const vars = { STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", STRIPE_API_URL: fakeStripe.url, TWITCH_CLIENT_ID: "twitch-app", TWITCH_CLIENT_SECRET: "twitch-secret", TWITCH_AUTH_URL: fakeTwitch.url, TWITCH_API_URL: fakeTwitch.url, AUTH_MODE: "sites", ZERNIO_API_KEY: "sk_test", ZERNIO_API_URL: "http://127.0.0.1:" + fake.port + "/api/v1", ENABLE_TEST_CRON: "1", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", TOKEN_KEY: randomBytes(32).toString("base64"), MEDIA_KEY: randomBytes(32).toString("base64"), PUBLIC_URL: base };
   // The built Worker runs in Miniflare directly by default. Through `wrangler dev` (E2E_WRANGLER=1) its local proxy
   // stalled requests for ~5 minutes and answered some with a bare 503 (Nov 2026: Plans, This PC, uploads, pairing),
   // none of which happens here.
@@ -100,6 +104,7 @@ before(async () => {
   assert.equal((await dash({ action: "add", url: "https://twitch.tv/" + owner })).status, 200);
   streamer = (await dash()).body.streamers[0];
   workerToken = (await dash({ action: "token" })).body.token;
+  await control("/__accounts", [firstAccount]);
 });
 
 after(async () => {
@@ -112,90 +117,40 @@ after(async () => {
   } finally { dev?.kill(); await directRuntime?.dispose(); fake?.server.close(); fakeTwitch?.server.close(); fakeStripe?.server.close(); }
 });
 
-test("dashboard reports Instagram publishing as available", async () => {
+test("dashboard reports publishing through the site's Zernio key, with no direct Instagram option", async () => {
   const { publishing } = (await dash()).body;
-  assert.deepEqual({ instagram: publishing.instagram, zernio: publishing.zernio, ai: publishing.ai }, { instagram: true, zernio: false, ai: true });
+  assert.deepEqual({ zernio: publishing.zernio, ai: publishing.ai }, { zernio: true, ai: true });
+  assert.equal(publishing.instagram, undefined, "direct Instagram Login is gone");
 });
 
-test("connecting Instagram stores an encrypted token and never exposes it", async () => {
-  const start = await fetch(base + "/api/connections/instagram/start", { headers: who, redirect: "manual" });
-  assert.equal(start.status, 302);
-  const cookie = start.headers.get("set-cookie").split(";")[0];
-  assert.match(cookie, /^ig_oauth_state=/);
-  const authorize = await fetch(start.headers.get("location"), { redirect: "manual" });
-  const callback = authorize.headers.get("location");
-  assert.match(callback, /\/api\/connections\/instagram\/callback\?code=fake-code-\d+&state=.*#_$/);
-  // A callback without the browser's state cookie is refused (CSRF protection).
-  const forged = await fetch(callback.replace("#_", ""), { headers: who, redirect: "manual" });
-  assert.match(forged.headers.get("location"), /connect_error=/);
-  const done = await fetch(callback.replace("#_", ""), { headers: { ...who, cookie }, redirect: "manual" });
-  assert.match(done.headers.get("location"), /\?connected=instagram&account=clipflow_test$/);
+test("syncing the first Zernio account links it to every streamer", async () => {
+  assert.equal((await dash({ action: "syncZernio" })).status, 200);
   const { body } = await dash();
-  assert.deepEqual(body.accounts.map(a => [a.platform, a.username, a.status]), [["instagram", "clipflow_test", "connected"]]);
+  assert.deepEqual(body.accounts.map(a => [a.provider, a.platform, a.username, a.status]), [["zernio", "instagram", "clipflow_test", "connected"]]);
   assert.deepEqual(body.streamers[0].accounts, [body.accounts[0].id], "the first account posts for every existing streamer");
-  assert.ok(!JSON.stringify(body).includes("long-"), "no token in dashboard data");
+  assert.ok(!JSON.stringify(body).includes("sk_test"), "the API key never reaches the browser");
 });
 
-test("an approved clip is posted once: container, processing, publish, permalink", async () => {
+test("an approved clip is posted once, from a signed link the platform can download", async () => {
   const { clip, bytes } = await addClip();
   await cron();
   let [post] = await posts();
-  assert.equal(post.state, "processing", post.error ?? "");
-  const { containers } = await fakeLog();
-  const [, container] = containers.at(-1);
-  assert.equal(container.fetchStatus, 200, "Instagram could download the signed link");
-  assert.equal(container.bytes, bytes.length);
-  assert.equal(container.contentType, "video/mp4");
-  assert.equal(container.caption, owner + " on Twitch #test");
-  assert.match(container.videoUrl, new RegExp("^" + base + "/media/" + clip.id + "\\.mp4\\?e=\\d+&s="));
-  await cron(30_000);  // too soon: not checked yet
-  await cron(40_000);  // first check: still IN_PROGRESS
-  [post] = await posts();
-  assert.equal(post.state, "processing");
-  await cron(61_000);  // second check: FINISHED -> publish
-  [post] = await posts();
   assert.equal(post.state, "published", post.error ?? "");
-  assert.match(post.permalink, /^https:\/\/www\.instagram\.com\/reel\/m-\d+\/$/);
-  const publishCalls = (await fakeLog()).log.filter(e => e.path.endsWith("/media_publish")).length;
+  const out = await sentWith(clip.id);
+  assert.equal(out.fetchStatus, 200, "Zernio could download the signed link");
+  assert.equal(out.bytes, bytes.length);
+  assert.equal(out.params.mediaItems[0].mimeType, "video/mp4");
+  assert.equal(out.params.content, owner + " on Twitch #test");
+  assert.match(out.params.mediaItems[0].url, new RegExp("^" + base + "/media/" + clip.id + "\\.mp4\\?e=\\d+&s="));
   await cron(120_000); await cron(120_000);
-  assert.equal((await fakeLog()).log.filter(e => e.path.endsWith("/media_publish")).length, publishCalls, "never published twice");
+  assert.equal((await sent()).filter(p => p.params.mediaItems[0].url.includes(clip.id)).length, 1, "never sent twice");
+  [post] = await posts();
+  assert.equal(post.state, "published");
   assert.equal((await posts()).length, 1);
 });
 
-test("a lost publish response is checked, never sent again; a clip rejected while Instagram processes it isn't posted", async () => {
-  const publishes = async () => (await fakeLog()).log.filter(e => e.path.endsWith("/media_publish")).length;
-  // Room for these two posts on top of the workspace's 2 a day (put back at the end).
-  const [account] = (await dash()).body.accounts;
-  assert.equal((await dash({ action: "accountOptions", id: account.id, options: { dailyLimit: 20 } })).status, 200);
-  // Lost answer: Instagram publishes, but Clipflow hears a 500.
-  const lost = await addClip();
-  await cron();
-  await cron(61_000);  // still IN_PROGRESS
-  await fetch("http://127.0.0.1:" + fake.port + "/__lose_publish", { method: "POST" });
-  const before = await publishes();
-  await cron(61_000);  // FINISHED -> publish (answer lost)
-  let post = (await posts()).find(p => p.clip_id === lost.clip.id);
-  assert.equal(post.state, "processing", "kept with its container, not sent afresh: " + (post.error ?? ""));
-  assert.match(post.error ?? "", /Checking whether it posted/);
-  await cron(301_000);  // checked again: Instagram says PUBLISHED
-  post = (await posts()).find(p => p.clip_id === lost.clip.id);
-  assert.equal(post.state, "published", post.error ?? "");
-  assert.equal(await publishes(), before + 1, "published once");
-  // Rejected after the upload started, before Instagram finished: never published, and the post goes.
-  const late = await addClip();
-  await cron(120_000);
-  assert.equal((await posts()).find(p => p.clip_id === late.clip.id)?.state, "processing");
-  await cron(61_000);  // still IN_PROGRESS
-  assert.equal((await dash({ action: "reviewClip", id: late.clip.id, review: "rejected" })).status, 200);
-  const was = await publishes();
-  await cron(61_000);  // FINISHED, but the clip is rejected now
-  assert.equal(await publishes(), was, "not published");
-  assert.equal((await posts()).find(p => p.clip_id === late.clip.id), undefined, "its post is gone");
-  await dash({ action: "accountOptions", id: account.id, options: {} });
-});
-
 test("signed media links refuse missing, altered or foreign signatures", async () => {
-  const url = new URL((await fakeLog()).containers.at(-1)[1].videoUrl);
+  const url = new URL((await sent()).at(-1).params.mediaItems[0].url);
   assert.equal((await fetch(base + url.pathname)).status, 404);
   assert.equal((await fetch(base + url.pathname + "?e=" + url.searchParams.get("e") + "&s=AAAA" + url.searchParams.get("s").slice(4))).status, 404);
   assert.equal((await fetch(base + "/media/" + randomUUID() + ".mp4" + url.search)).status, 404, "signature belongs to another clip");
@@ -219,25 +174,22 @@ test("several accounts: each streamer posts only to the accounts linked to it", 
   assert.equal((await dash({ action: "add", url: "https://kick.com/" + owner + "b" })).status, 200);
   const second = (await dash()).body.streamers.find(s => s.url === "https://kick.com/" + owner + "b");
   assert.deepEqual(second.accounts, [], "added without picking an account: library only");
-  // Connect a second Instagram account, started from the second streamer.
-  await fetch("http://127.0.0.1:" + fake.port + "/__signin?id=17890001&username=second_test", { method: "POST" });
-  const start = await fetch(base + "/api/connections/instagram/start?streamer=" + second.id + "&another=1", { headers: who, redirect: "manual" });
-  assert.equal(new URL(start.headers.get("location")).searchParams.get("force_reauth"), "true", "Instagram is asked which account to use");
-  const cookie = start.headers.get("set-cookie").split(";")[0];
-  const authorize = await fetch(start.headers.get("location"), { redirect: "manual" });
-  const done = await fetch(authorize.headers.get("location").replace("#_", ""), { headers: { ...who, cookie }, redirect: "manual" });
-  assert.match(done.headers.get("location"), /connected=instagram&account=second_test$/);
+  // A second account on Zernio: a later sync adds it without linking it to anyone, then it's linked to the second streamer.
+  await control("/__accounts", [firstAccount, { _id: "acc-two", platform: "instagram", username: "second_test", isActive: true }]);
+  assert.equal((await dash({ action: "syncZernio" })).status, 200);
   let { body } = await dash();
   const first = body.accounts.find(a => a.username === "clipflow_test"), other = body.accounts.find(a => a.username === "second_test");
   assert.equal(body.accounts.length, 2);
-  assert.deepEqual(body.streamers.find(s => s.id === second.id).accounts, [other.id], "linked to the streamer it was started from");
+  assert.deepEqual(body.streamers.find(s => s.id === second.id).accounts, [], "a later account isn't linked by itself");
+  assert.equal((await dash({ action: "assign", streamerId: second.id, accounts: [other.id] })).status, 200);
+  ({ body } = await dash());
+  assert.deepEqual(body.streamers.find(s => s.id === second.id).accounts, [other.id]);
   assert.deepEqual(body.streamers.find(s => s.id === streamer.id).accounts, [first.id], "the first streamer keeps its account");
 
   const { clip } = await addClip(second.id);
   await cron(120_000);
   assert.deepEqual((await posts()).filter(p => p.clip_id === clip.id).map(p => p.account), ["second_test"]);
-  const { containers } = await fakeLog();
-  assert.equal(containers.at(-1)[1].user, "17890001", "uploaded with the second account's own token");
+  assert.equal((await sentWith(clip.id)).accountId, "acc-two", "sent as the second account");
 
   assert.equal((await dash({ action: "assign", streamerId: streamer.id, accounts: [first.id, other.id] })).status, 200);
   assert.equal((await dash({ action: "assign", streamerId: streamer.id, accounts: [randomUUID()] })).status, 404, "only your own accounts");
@@ -265,8 +217,8 @@ test("Local code writes post captions from the transcript ahead of posting; the 
   const clipRow = async id => (await dash()).body.clips.find(c => c.id === id);
   const postedCaption = async id => {
     for (let i = 0; i < 12; i++) {
-      const found = (await fakeLog()).containers.find(([, c]) => c.videoUrl.includes(id));
-      if (found) return found[1].caption;
+      const found = await sentWith(id);
+      if (found) return found.params.content;
       await cron(120_000);
     }
     return null;
@@ -545,7 +497,7 @@ test("an account set to Spanish posts the Spanish version the worker made, or fa
     const asked = (await (await worker("/api/worker/config")).json()).translations.find(t => t.id === clip.id);
     assert.equal(asked.lang, "es");
     assert.ok(asked.edit && Array.isArray(asked.words) && typeof asked.caption === "string", "the edit, transcript and English caption to translate");
-    assert.ok(!(await fakeLog()).containers.some(([, c]) => c.videoUrl.includes(clip.id)), "nothing posted in English meanwhile");
+    assert.ok(!await sentWith(clip.id), "nothing posted in English meanwhile");
     // 2. The worker's upload: a stale revision refused, then the right one; the post goes out with it.
     const spanish = randomBytes(5000);
     assert.equal((await sendVersion(clip.id, asked.rev + 1, spanish, "x")).status, 409);
@@ -553,13 +505,13 @@ test("an account set to Spanish posts the Spanish version the worker made, or fa
     // From here the local test Worker answers the cron request late (its work is done in under a second), so the
     // publisher runs are started without waiting on that answer and the result is read from the fake platform.
     const kick = async () => { clock += 130_000; fetch(base + "/__test/cron?time=" + clock, { signal: AbortSignal.timeout(20_000) }).catch(() => {}); await sleep(15_000); };
-    let container;
-    for (let i = 0; i < 6 && !container; i++) { await kick(); container = (await fakeLog()).containers.find(([, c]) => c.videoUrl.includes(clip.id))?.[1]; }
-    assert.ok(container, "posted once the version was ready");
-    assert.match(container.videoUrl, new RegExp("/media/" + clip.id + "-es\\.mp4\\?e=\\d+&s="));
-    assert.equal(container.fetchStatus, 200, "the platform could download the Spanish file");
-    assert.equal(container.bytes, spanish.length);
-    assert.equal(container.caption, "¡No puede ser! #test");
+    let out;
+    for (let i = 0; i < 6 && !out; i++) { await kick(); out = await sentWith(clip.id); }
+    assert.ok(out, "posted once the version was ready");
+    assert.match(out.params.mediaItems[0].url, new RegExp("/media/" + clip.id + "-es\\.mp4\\?e=\\d+&s="));
+    assert.equal(out.fetchStatus, 200, "the platform could download the Spanish file");
+    assert.equal(out.bytes, spanish.length);
+    assert.equal(out.params.content, "¡No puede ser! #test");
     // 3. A version the worker couldn't make fails the post with the reason, rather than posting English.
     const second = await addClip(streamer.id, material());
     let ask;
@@ -570,7 +522,7 @@ test("an account set to Spanish posts the Spanish version the worker made, or fa
     for (let i = 0; i < 6 && !failed; i++) { await kick(); failed = (await posts()).find(p => p.clip_id === second.clip.id && p.state === "failed"); }
     assert.ok(failed, "a post of the clip failed: " + JSON.stringify((await posts()).filter(p => p.clip_id === second.clip.id).map(p => [p.state, p.error])));
     assert.match(failed.error, /Couldn't make the Spanish version: Ollama is not running/);
-    assert.ok(!(await fakeLog()).containers.some(([, c]) => c.videoUrl.includes(second.clip.id)), "nothing posted in English");
+    assert.ok(!await sentWith(second.clip.id), "nothing posted in English");
     // 4. Retrying the post asks the worker for the version again.
     assert.equal((await dash({ action: "retryPost", id: failed.id })).status, 200);
     let again;
@@ -580,17 +532,6 @@ test("an account set to Spanish posts the Spanish version the worker made, or fa
     for (const a of accounts) await dash({ action: "accountOptions", id: a.id, options: { subtitleLanguage: "en" } });
     await dash({ action: "assign", streamerId: streamer.id, accounts: links });
   }
-});
-
-test("a revoked Instagram token marks the account for reconnection without losing the post", async () => {
-  await fetch("http://127.0.0.1:" + fake.port + "/__revoke", { method: "POST" });
-  await cron(600_000); await cron(120_000);
-  const { body } = await dash();
-  // An account learns its token is gone the next time it calls Instagram, i.e. when it has something to post.
-  const expired = body.accounts.filter(a => a.status === "expired");
-  assert.ok(expired.length >= 1, "an account with work waiting is marked for reconnection");
-  for (const account of expired) assert.match(account.last_error, /reconnect/i);
-  assert.ok(body.posts.some(p => expired.some(a => a.id === p.account_id) && (p.state === "queued" || p.state === "processing")), "its post is kept for after reconnecting");
 });
 
 test("editable sources older than 10 days are removed once a day; the finished clip stays", async () => {

@@ -3,7 +3,7 @@ import { bucket, database } from "../../../db/raw";
 import { serveClip } from "../../../lib/serve-clip";
 import { verifyMediaSignature } from "../../../lib/secure";
 export const dynamic="force-dynamic";
-// Public, time-limited clip links for platforms that fetch the video themselves (Instagram's video_url).
+// Public, time-limited clip links for platforms that fetch the video themselves (Zernio downloads each post's video from one).
 // The HMAC signature is the authorisation, so this path is exempt from sign-in; it reveals nothing without one.
 export async function GET(request:Request,{params}:{params:Promise<{file:string}>}){
  const {file}=await params;

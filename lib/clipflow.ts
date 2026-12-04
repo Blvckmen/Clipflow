@@ -60,7 +60,6 @@ export const defaultCaption="{streamer} on {platform} #clips #{platform}";
 export const defaults={mode:"review",duration:45,dailyLimit:5,captions:true,framing:"blur",destinations:[] as string[],control:"paused",outputQuality:"standard" as OutputQuality,captionTemplate:defaultCaption,aiCaptions:true,captionNotes:"",transcribe:true,hooks:true,recordingDays:7,importClips:0,viewerClips:{perDay:2,maxHours:24,ask:false},clipCommand:"mods" as "off"|"mods"|"everyone",intervalSeconds:0,momentPreset:"balanced" as typeof momentPresets[number],momentSensitivity:55,clipCooldownSeconds:90,leadInSeconds:2,tailOutSeconds:3,learn:true,weeklyHighlights:false,worker:{} as WorkerSettings};
 export const captureModes={clip:"Clip live",record:"Record the whole stream, clip it afterwards",both:"Clip live and record the whole stream"} as const;
 // Platforms this build can actually publish to once an account is connected.
-export const publishable=["Instagram"] as const;
 export function parseStreamer(input:string){
  let url:URL; try{url=new URL(input.trim());}catch{throw new Error("Paste a complete channel URL, including https://.");}
  if(url.protocol!=="https:"||url.username||url.password||url.port)throw new Error("Use a secure channel URL without credentials or a port.");

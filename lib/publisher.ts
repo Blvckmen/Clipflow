@@ -1,11 +1,9 @@
 // Publishes approved clips to connected accounts. Runs from the Worker's once-a-minute cron trigger and does a
 // bounded amount of work per account per run, so a slow platform never holds up the rest.
-// Accounts come from one of two providers: Instagram connected directly (Instagram Login, token stored here), or
-// any platform connected through Zernio (each account posts with the workspace key it was connected with, or the
-// site-wide key). Both share the queue, retries and daily limit below;
-// a provider adapter only knows how to start a post and how to check on one.
-import { decrypt, encrypt, signedMediaPath } from "./secure";
-import * as instagram from "./instagram";
+// Accounts are connected through Zernio (each account posts with the workspace key it was connected with, or the
+// site-wide key). The queue, retries and daily limit are below; the adapter only knows how to start a post and how to
+// check on one. (Direct Instagram Login was removed on 2026-12-04; Zernio posts to Instagram too.)
+import { signedMediaPath } from "./secure";
 import * as zernio from "./zernio";
 import { defaultCaption } from "./clipflow";
 import { captionForPost, fillCaptions } from "./post-caption";
@@ -34,14 +32,14 @@ type Outcome = { state: "published"; mediaId: string | null; permalink: string |
 type Adapter = {
   timeoutMs: number; linkTtlMs: number;
   start(post: PostRow, link: string, caption: string, clip: ClipInfo): Promise<Outcome>;
-  // wanted: the clip is still approved and there. Where posting is a separate last step (Instagram publishes a finished
-  // container), a clip that no longer is isn't posted.
+  // wanted: the clip is still approved and there. Where posting is a separate last step, a clip that no longer is
+  // isn't posted.
   check(post: PostRow, wanted: boolean): Promise<Outcome>;
   // A problem with the account as a whole (expired sign-in, revoked key): stop this account rather than fail the post.
   accountProblem(error: unknown): { message: string; expire: boolean } | null;
 };
 
-const CHECK_EVERY_MS = 60_000;   // Instagram recommends checking a container about once a minute
+const CHECK_EVERY_MS = 60_000;   // how often a post the platform is still working on is checked
 // An account's posts sent since a time (bind: account, since, account, since): published ones by when they went out,
 // ones still processing by when they were sent. Two ranges on posts_account_published, so it reads only that day's
 // posts rather than the account's whole history (it runs every minute for every account).
@@ -51,17 +49,6 @@ const MAX_ATTEMPTS = 3;
 // How long a run holds a post it's working on (see claim in runAccount), and how long a post whose outcome isn't
 // known keeps being checked before it stops (see unsure).
 const CLAIM_MS = 5 * 60_000, UNSURE_MS = 6 * 3600_000;
-const REFRESH_WITHIN_MS = 10 * 24 * 3600_000;
-
-export function instagramConfig(env: Env): instagram.InstagramConfig | null {
-  if (!env.INSTAGRAM_APP_ID || !env.INSTAGRAM_APP_SECRET || !env.TOKEN_KEY) return null;
-  return {
-    appId: env.INSTAGRAM_APP_ID, appSecret: env.INSTAGRAM_APP_SECRET,
-    authUrl: env.INSTAGRAM_AUTH_URL || "https://www.instagram.com",
-    apiUrl: env.INSTAGRAM_API_URL || "https://api.instagram.com",
-    graphUrl: env.INSTAGRAM_GRAPH_URL || "https://graph.instagram.com",
-  };
-}
 
 export { zernioApiUrl };
 // The site-wide Zernio key (ZERNIO_API_KEY), used by workspaces that have not added keys of their own.
@@ -97,23 +84,20 @@ export async function runPublisher(env: Env, now = Date.now()) {
   // The operator's Discord alert as the database nears its daily allowance (every 15 minutes, when set up).
   await d1UsageAlert(env as Parameters<typeof d1UsageAlert>[0], now);
   if (!env.MEDIA_KEY || !env.PUBLIC_URL) return;
-  const ig = instagramConfig(env);
   // Clips flagged before this point are looked at by every account below; flags set meanwhile (a trigger, real time)
-  // stay for the next run.
+  // stay for the next run. Only Zernio accounts post (an account left from direct Instagram Login is ignored, so it
+  // can't hold its workspace's flags forever).
   const runStarted = new Date().toISOString(), owners = new Set<string>(), unfinished = new Set<string>();
-  const { results } = await env.DB.prepare("SELECT a.*, p.control, p.daily_limit, p.caption_template, k.label AS key_label, k.key_enc FROM accounts a LEFT JOIN preferences p ON p.owner=a.owner LEFT JOIN zernio_keys k ON k.id=a.zernio_key_id AND k.owner=a.owner WHERE a.status='connected'").all<AccountRow>();
+  const { results } = await env.DB.prepare("SELECT a.*, p.control, p.daily_limit, p.caption_template, k.label AS key_label, k.key_enc FROM accounts a LEFT JOIN preferences p ON p.owner=a.owner LEFT JOIN zernio_keys k ON k.id=a.zernio_key_id AND k.owner=a.owner WHERE a.status='connected' AND a.provider='zernio'").all<AccountRow>();
   for (const account of results) {
     owners.add(account.owner);
     // Paused, or no way to post right now: this account didn't look at the flagged clips, so they stay flagged.
-    const paused = account.control !== "running";
-    if (paused) unfinished.add(account.owner);
-    // A paused Zernio account has nothing to do, so its key isn't decrypted. A paused Instagram account still goes
-    // through instagramAdapter, which keeps its 60-day sign-in refreshed so it still works when unpaused.
-    if (paused && account.provider === "zernio") continue;
+    // A paused account has nothing to do, so its key isn't decrypted.
+    if (account.control !== "running") { unfinished.add(account.owner); continue; }
     try {
       // An account connected with a workspace key posts with that key; one from the site key, with the site key.
-      const zn = account.provider !== "zernio" ? null : account.zernio_key_id ? (account.key_enc ? await keyConnection(env, { id: account.zernio_key_id, label: account.key_label ?? "", key_enc: account.key_enc }) : null) : siteConnection(env);
-      const adapter = account.provider === "zernio" ? (zn && zernioAdapter(zn, account)) : (ig && await instagramAdapter(env, ig, account, now));
+      const zn = account.zernio_key_id ? (account.key_enc ? await keyConnection(env, { id: account.zernio_key_id, label: account.key_label ?? "", key_enc: account.key_enc }) : null) : siteConnection(env);
+      const adapter = zn && zernioAdapter(zn, account);
       if (adapter) await runAccount(env, adapter, account, now);
       else unfinished.add(account.owner);
     } catch (error) {
@@ -125,39 +109,6 @@ export async function runPublisher(env: Env, now = Date.now()) {
   // Every account of these workspaces has now looked at their flagged clips: clear the flags set before this run.
   const done = [...owners].filter(o => !unfinished.has(o));
   if (done.length) await env.DB.prepare("UPDATE clips SET queue_check=NULL WHERE queue_check IS NOT NULL AND queue_check<=? AND owner IN (SELECT value FROM json_each(?))").bind(runStarted, JSON.stringify(done)).run();
-}
-
-async function instagramAdapter(env: Env, config: instagram.InstagramConfig, account: AccountRow, now: number): Promise<Adapter> {
-  let token = await decrypt(account.token_enc, env.TOKEN_KEY!);
-  // Long-lived tokens last 60 days and can be refreshed once they are a day old.
-  if (Date.parse(account.token_expires_at) - now < REFRESH_WITHIN_MS && now - Date.parse(account.token_refreshed_at) > 24 * 3600_000) {
-    const renewed = await instagram.refresh(config, token);
-    token = renewed.access_token;
-    await env.DB!.prepare("UPDATE accounts SET token_enc=?,token_expires_at=?,token_refreshed_at=? WHERE id=?").bind(await encrypt(token, env.TOKEN_KEY!), new Date(now + renewed.expires_in * 1000).toISOString(), new Date(now).toISOString(), account.id).run();
-  }
-  return {
-    timeoutMs: 15 * 60_000, linkTtlMs: 3 * 3600_000,  // the signed link must outlive Instagram's fetch
-    async start(_post, link, caption) {
-      const quota = await instagram.publishingQuota(config, token, account.external_id);
-      if (quota.used >= quota.total) return { state: "wait" };
-      return { state: "processing", containerId: await instagram.createReel(config, token, account.external_id, link, caption) };
-    },
-    async check(post, wanted) {
-      const status = await instagram.containerStatus(config, token, post.container_id!);
-      // Rejected or deleted while Instagram was processing it: the container is never published (it expires by itself).
-      if (status.code === "FINISHED" && !wanted) return { state: "cancelled" };
-      if (status.code === "FINISHED" || status.code === "PUBLISHED") {
-        // PUBLISHED means an earlier publish call succeeded but its response was lost; don't publish twice.
-        const mediaId = status.code === "FINISHED" ? await instagram.publish(config, token, account.external_id, post.container_id!) : null;
-        return { state: "published", mediaId, permalink: mediaId ? await instagram.permalink(config, token, mediaId).catch(() => null) : null };
-      }
-      if (status.code === "IN_PROGRESS") return { state: "wait" };
-      return { state: "failed", message: "Instagram could not process the video (" + status.code + (status.detail ? ": " + status.detail : "") + ")." };
-    },
-    accountProblem(error) {
-      return error instanceof instagram.InstagramError && error.tokenInvalid ? { message: "Instagram sign-in expired or was revoked; reconnect the account.", expire: true } : null;
-    },
-  };
 }
 
 function zernioAdapter(config: Connection, account: AccountRow): Adapter {
@@ -268,7 +219,7 @@ async function runAccount(env: Env, adapter: Adapter, account: AccountRow, now: 
     .bind(new Date(now + CLAIM_MS).toISOString(), post.id, post.state, iso).first();
   // Something went wrong while a post was already with the platform (a lost response, the network): whether it went
   // out isn't known, so the platform's id is kept and it's checked again, never sent afresh (which could post it
-  // twice: Instagram says PUBLISHED for a container already published). Past UNSURE_MS it stops, still keeping the id.
+  // twice). Past UNSURE_MS it stops, still keeping the id.
   const unsure = async (post: PostRow, message: string) => {
     if (now - Date.parse(post.updated_at) > UNSURE_MS) await db.prepare("UPDATE posts SET state='failed',error=?,updated_at=? WHERE id=?").bind(("Couldn't confirm whether this posted (" + message + "). Check the account before retrying, or it may post twice.").slice(0, 500), iso, post.id).run();
     else await db.prepare("UPDATE posts SET next_attempt_at=?,error=? WHERE id=?").bind(new Date(now + 5 * CHECK_EVERY_MS).toISOString(), ("Checking whether it posted: " + message).slice(0, 500), post.id).run();

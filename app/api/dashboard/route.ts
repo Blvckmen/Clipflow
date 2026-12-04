@@ -2,7 +2,7 @@ import { currentUser, googleSignIn, signedInWithApp, signInPath, twitchSignIn } 
 import { bucket, database, clipKey, sourceKey, highlightKey } from "../../../db/raw";
 import { defaultCaption, defaults, parseStreamer, readWorkerSettings, settingsSchema, workerSettingsRev, streamerViewerClipsSchema, outputQualities } from "../../../lib/clipflow";
 import { readStreamerViewerClips, readViewerClips } from "../../../lib/viewer-clips.mjs";
-import { instagramConfig, postingHours } from "../../../lib/publisher";
+import { postingHours } from "../../../lib/publisher";
 import { MAX_SPREAD_DAYS, spreadTimes } from "../../../lib/posting-plan.mjs";
 import { connectionFor, connections, hashKey, listKeys, siteConnection, zernioApiUrl } from "../../../lib/zernio-keys";
 import { deleteAccount, deletePost, verifyKey, VIDEO_PLATFORMS, ZernioError } from "../../../lib/zernio";
@@ -72,7 +72,7 @@ const actionSchema=z.discriminatedUnion("action",[
  // Why a rejected clip was rejected, asked right after (lib/reject-reasons.mjs).
  z.object({action:z.literal("rejectReason"),id:z.string().uuid(),reason:z.enum(REJECT_REASON_KEYS as [string,...string[]])}),
  // `platform` is the pre-multi-account form: it disconnects that platform's only account.
- z.object({action:z.literal("disconnect"),id:z.string().uuid().optional(),platform:z.enum(["instagram"]).optional()}),
+ z.object({action:z.literal("disconnect"),id:z.string().uuid()}),
  z.object({action:z.literal("retryPost"),id:z.string().min(1).max(64)}),
  z.object({action:z.literal("retryPosts"),ids:z.array(z.string().min(1).max(64)).min(1).max(100)}),
  z.object({action:z.literal("restartWorker"),now:z.boolean().optional()}),
@@ -202,7 +202,7 @@ export async function GET(request:Request){
   ]);
   const storageUsage={...(storageTotals??{}),estimatedBytes:Number(storageTotals?.clips??0)+Number(storageTotals?.sources??0)+Number(storageTotals?.recordings??0)+Number(storageTotals?.backgrounds??0)+Number(storageTotals?.highlights??0)};
   return Response.json({user:user.displayName,account,plan,autocutStats,ratingSamples:ratingSamples.results.map(x=>Number(x.rating)).filter(Number.isFinite),storageUsage,rejectReasons:Object.fromEntries(rr.results.map(x=>[x.reason,x.n])),
-   textStyles:ts.results.flatMap(x=>{try{return [{id:x.id,name:x.name,style:readTextStyle(JSON.parse(x.style))}];}catch{return [];}}),streamers,settings,events:e.results,engine,accounts:a.results.map(({options,...x})=>({...x,options:readOptions(options)})),posts:po.results,publishing:{instagram:!!instagramConfig(env),zernio:keys.length>0||site,zernioSource:keys.length?"workspace":site?"site":null,zernioKeys:keys,canSaveKey:!!env.TOKEN_KEY,ai:aiCaptionsAvailable(env),socialCaptions:socialCaptionsAvailable(env)},clips:c.results.map(clipRowWith(viewProfiles(s.results))),moreClips:c.results.length===CLIPS_PAGE,storage:!!bucket(),backgrounds:(await db.prepare("SELECT id,name,size,duration,content_type,created_at FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all()).results,
+   textStyles:ts.results.flatMap(x=>{try{return [{id:x.id,name:x.name,style:readTextStyle(JSON.parse(x.style))}];}catch{return [];}}),streamers,settings,events:e.results,engine,accounts:a.results.map(({options,...x})=>({...x,options:readOptions(options)})),posts:po.results,publishing:{zernio:keys.length>0||site,zernioSource:keys.length?"workspace":site?"site":null,zernioKeys:keys,canSaveKey:!!env.TOKEN_KEY,ai:aiCaptionsAvailable(env),socialCaptions:socialCaptionsAvailable(env)},clips:c.results.map(clipRowWith(viewProfiles(s.results))),moreClips:c.results.length===CLIPS_PAGE,storage:!!bucket(),backgrounds:(await db.prepare("SELECT id,name,size,duration,content_type,created_at FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all()).results,
    // Whole-stream recordings (their heat strips load with GET /api/recordings/<id>) and clips asked for from them.
    recordings:(await db.prepare("SELECT r.id,r.streamer_id,s.name AS streamer,r.title,r.started_at,r.ended_at,r.duration,r.size,r.state,r.error,r.preview_key IS NOT NULL AS preview,r.transcript_at IS NOT NULL AS transcript,r.upload_id IS NOT NULL AS uploading,r.expires_at,r.source_url FROM recordings r LEFT JOIN streamers s ON s.id=r.streamer_id AND s.owner=r.owner WHERE r.owner=? ORDER BY r.started_at DESC LIMIT 100").bind(owner).all<Record<string,unknown>>()).results.map(x=>({...x,preview:!!x.preview,uploading:!!x.uploading,transcript:!!x.transcript})),
    highlights:(await db.prepare("SELECT id,title,state,size,duration,error,auto,clips,created_at FROM highlights WHERE owner=? ORDER BY created_at DESC LIMIT 20").bind(owner).all<{clips:string}>()).results.map(({clips,...h})=>({...h,clips:(JSON.parse(clips) as unknown[]).length})),
@@ -483,9 +483,7 @@ export async function POST(request:Request){
   }
   if(payload.action==="disconnect"){
    type Row={id:string;username:string;provider:string;platform:string;external_id:string;zernio_key_id:string|null};
-   const account=payload.id
-    ?await db.prepare("SELECT id,username,provider,platform,external_id,zernio_key_id FROM accounts WHERE owner=? AND id=?").bind(owner,payload.id).first<Row>()
-    :payload.platform?await db.prepare("SELECT id,username,provider,platform,external_id,zernio_key_id FROM accounts WHERE owner=? AND platform=? ORDER BY connected_at LIMIT 1").bind(owner,payload.platform).first<Row>():null;
+   const account=await db.prepare("SELECT id,username,provider,platform,external_id,zernio_key_id FROM accounts WHERE owner=? AND id=?").bind(owner,payload.id).first<Row>();
    if(!account)return Response.json({error:"That account is not connected."},{status:404});
    // A Zernio account is disconnected on Zernio too, so it doesn't come back on the next sync.
    if(account.provider==="zernio"){
@@ -495,9 +493,7 @@ export async function POST(request:Request){
    }
    // Posts not yet sent are dropped with the account; published history is kept.
    statements.push(db.prepare("DELETE FROM posts WHERE account_id=? AND state IN ('queued','processing','failed','review','skipped')").bind(account.id),db.prepare("DELETE FROM streamer_accounts WHERE account_id=?").bind(account.id),db.prepare("DELETE FROM accounts WHERE id=?").bind(account.id));
-   message=account.provider==="zernio"
-    ?"Disconnected "+(VIDEO_PLATFORMS[account.platform]??account.platform)+" account @"+account.username+"."
-    :"Disconnected Instagram account @"+account.username+". Remove Clipflow under Instagram settings → Apps and websites to revoke its access fully.";
+   message="Disconnected "+(VIDEO_PLATFORMS[account.platform]??account.platform)+" account @"+account.username+".";
   }
   // When each of `count` new posts goes out on each account, for Post… → when (postSchedule); null: as soon as there's
   // room. Scheduled posts are queued by hand (they skip the posting hours, keep the gap and limits) with scheduled_for,

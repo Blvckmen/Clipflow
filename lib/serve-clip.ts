@@ -1,4 +1,4 @@
-// Streams a stored clip from R2, honouring Range (browsers seek; Instagram may fetch in parts). `contentType` for
+// Streams a stored clip from R2, honouring Range (browsers seek; platforms may fetch in parts). `contentType` for
 // files that aren't MP4 (split-screen background images).
 export async function serveClip(bucket: R2Bucket, key: string, request: Request, { cache, filename, contentType = "video/mp4" }: { cache: string; filename?: string; contentType?: string }) {
   const object = await bucket.get(key, { range: request.headers, onlyIf: request.headers });

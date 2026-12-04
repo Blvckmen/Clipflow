@@ -69,7 +69,7 @@ after(async () => {
 
 test("dashboard reports Zernio publishing as available", async () => {
   const { publishing } = (await dash()).body;
-  assert.equal(publishing.instagram, false);
+  assert.equal(publishing.instagram, undefined, "no direct Instagram option");
   assert.equal(publishing.zernio, true);
   assert.equal(publishing.zernioSource, "site", "without its own key a workspace uses the site's");
   assert.equal(publishing.canSaveKey, true);

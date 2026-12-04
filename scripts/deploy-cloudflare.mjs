@@ -110,9 +110,6 @@ else warn("R2 is unavailable (" + bucketCheck.errors + "). Deploying without cli
 const apps = await cf(acct + "/access/apps");
 if (!apps.ok) fail("Cannot read Access applications (" + apps.errors + "). The token needs Access: Apps and Policies Edit.");
 ok("Access applications readable");
-const instagramReady = !!(env.INSTAGRAM_APP_ID && env.INSTAGRAM_APP_SECRET);
-if (instagramReady) ok("Instagram app keys present; publishing will be enabled");
-else ok("No Instagram app keys; direct Instagram Login stays off (Zernio covers Instagram)");
 const zernioReady = !!env.ZERNIO_API_KEY;
 if (zernioReady) ok("Zernio API key present; posting to TikTok, Instagram and YouTube will be enabled");
 else warn("ZERNIO_API_KEY not set; deploying with publishing through Zernio switched off (see DEPLOY.md).");
@@ -230,7 +227,7 @@ const deployConfig = {
   ...(env.CLIPFLOW_HOSTNAME && { routes: [{ pattern: env.CLIPFLOW_HOSTNAME, custom_domain: true }] }),
   d1_databases: [{ binding: "DB", database_name: dbName, database_id: db.uuid, migrations_dir: "../../drizzle" }],
   r2_buckets: bucketReady ? [{ binding: "BUCKET", bucket_name: bucketName }] : [],
-  vars: { ...built.vars, ...(publicMode ? { AUTH_MODE: "app" } : { AUTH_MODE: "access", CF_ACCESS_TEAM_DOMAIN: teamDomain, CF_ACCESS_AUD: dashboardApp.aud }), ...(env.CLIPFLOW_SIGNUPS && { CLIPFLOW_SIGNUPS: env.CLIPFLOW_SIGNUPS }), PUBLIC_URL: "https://" + host, WORKER_VERSION: pack.commit, ...(instagramReady && { INSTAGRAM_APP_ID: env.INSTAGRAM_APP_ID }), ...(twitchReady && { TWITCH_CLIENT_ID: env.TWITCH_CLIENT_ID }), ...(googleReady && { GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID }), ...(usageReady && { CLOUDFLARE_ACCOUNT_ID: accountId, D1_DATABASE_ID: db.uuid, ...(env.D1_PLAN && { D1_PLAN: env.D1_PLAN }) }) },
+  vars: { ...built.vars, ...(publicMode ? { AUTH_MODE: "app" } : { AUTH_MODE: "access", CF_ACCESS_TEAM_DOMAIN: teamDomain, CF_ACCESS_AUD: dashboardApp.aud }), ...(env.CLIPFLOW_SIGNUPS && { CLIPFLOW_SIGNUPS: env.CLIPFLOW_SIGNUPS }), PUBLIC_URL: "https://" + host, WORKER_VERSION: pack.commit, ...(twitchReady && { TWITCH_CLIENT_ID: env.TWITCH_CLIENT_ID }), ...(googleReady && { GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID }), ...(usageReady && { CLOUDFLARE_ACCOUNT_ID: accountId, D1_DATABASE_ID: db.uuid, ...(env.D1_PLAN && { D1_PLAN: env.D1_PLAN }) }) },
   // The publisher runs once a minute.
   triggers: { crons: ["* * * * *"] },
 };
@@ -246,7 +243,7 @@ wrangler(["deploy", "--config", deployConfigPath], auth);
 console.log("\nUploading secrets…");
 const secretsFile = join(root, "dist/server/secrets.json");
 try {
-  writeFileSync(secretsFile, JSON.stringify({ TOKEN_KEY: env.TOKEN_KEY, MEDIA_KEY: env.MEDIA_KEY, ...(instagramReady && { INSTAGRAM_APP_SECRET: env.INSTAGRAM_APP_SECRET }), ...(zernioReady && { ZERNIO_API_KEY: env.ZERNIO_API_KEY }), ...(twitchReady && { TWITCH_CLIENT_SECRET: env.TWITCH_CLIENT_SECRET }), ...(googleReady && { GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET }), ...(stripeReady && { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET }), ...(usageReady && { D1_USAGE_TOKEN: env.D1_USAGE_TOKEN, OPS_DISCORD_WEBHOOK: env.OPS_DISCORD_WEBHOOK }) }));
+  writeFileSync(secretsFile, JSON.stringify({ TOKEN_KEY: env.TOKEN_KEY, MEDIA_KEY: env.MEDIA_KEY, ...(zernioReady && { ZERNIO_API_KEY: env.ZERNIO_API_KEY }), ...(twitchReady && { TWITCH_CLIENT_SECRET: env.TWITCH_CLIENT_SECRET }), ...(googleReady && { GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET }), ...(stripeReady && { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET }), ...(usageReady && { D1_USAGE_TOKEN: env.D1_USAGE_TOKEN, OPS_DISCORD_WEBHOOK: env.OPS_DISCORD_WEBHOOK }) }));
   wrangler(["secret", "bulk", secretsFile, "--config", deployConfigPath], auth);
 } finally { rmSync(secretsFile, { force: true }); }
 
