@@ -29,6 +29,7 @@ import { TeamSettings } from "./team-settings";
 import { TeamBadge, useTeamSummary, type TeamSum } from "./team-badge";
 import { teamScore } from "../lib/team.mjs";
 import { SHOWN } from "../lib/shown-features.mjs";
+import { firstVisit } from "../lib/page-views.mjs";
 import { ThisPcSettings, type Device } from "./this-pc";
 import { PublishingCalendar } from "./publishing-calendar";
 import ClipEditor from "./clip-editor";
@@ -364,11 +365,11 @@ export default function Dashboard(){
  // On a phone (or any touch screen without a mouse), review is the full-screen swipe feed; elsewhere, the player dialog.
  const [feedOpen,setFeedOpen]=useState(false);
  const openReview=()=>{if(window.matchMedia("(max-width: 900px), (hover: none) and (pointer: coarse)").matches&&clips.some(c=>c.review==="pending"&&c.stored)){setFeedOpen(true);return;}const first=reviewList.find(c=>c.review==="pending")??clips.find(c=>c.review==="pending"&&c.stored);if(first)setDialog("play:"+first.id);};
- // Counts which pages get opened (lib/page-views.mjs, POST /api/page-views): once each time the page changes, once
- // the dashboard has loaded. It never waits, retries or shows an error.
+ // Counts which pages get opened (lib/page-views.mjs, POST /api/page-views): once the dashboard has loaded, each page
+ // at most once a day from this tab (firstVisit). It never waits, retries or shows an error.
  const visitKey=editing?"Editor":feedOpen?"Review feed":dialog?.startsWith("play:")?"Clip player":view==="Settings"?"Settings/"+settingsTab:view==="Publishing"?"Publishing/"+queueMode:view;
  const loaded=!!data;
- useEffect(()=>{if(loaded)void fetch("/api/page-views",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({page:visitKey}),keepalive:true}).catch(()=>{});},[visitKey,loaded]);
+ useEffect(()=>{if(!loaded)return;let first=true;try{first=firstVisit(window.sessionStorage,visitKey);}catch{/* no session storage: count it */}if(first)void fetch("/api/page-views",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({page:visitKey}),keepalive:true}).catch(()=>{});},[visitKey,loaded]);
  const step=(by:number)=>{const next=reviewList[playIndex+by];if(next)setDialog("play:"+next.id);};
  const moveOn=(fromId:string)=>{const next=nextPending(fromId);if(next)setDialog("play:"+next.id);else{setDialog(null);setToast("All caught up: no clips left to review.");}};
  const decide=(clip:Clip,decision:Review)=>{void review(clip.id,decision);moveOn(clip.id);};
