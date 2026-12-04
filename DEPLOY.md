@@ -78,6 +78,20 @@ yourself in review mode are published and clips approved automatically go to you
 account's options can instead always publish or always use drafts, and set who can watch and comments. Test locally against a fake Zernio with
 `npm run build` then `npm run test:zernio`.
 
+## Database usage alerts (optional)
+
+On the free plan the database (D1) allows 5 million rows read and 100,000 written a day (UTC). Past that every query
+fails until midnight UTC, so the dashboard and the worker get errors. To be warned on Discord at 70%, 90% and 100%:
+
+1. In Cloudflare, My Profile → API Tokens → Create Token → Custom token, with one permission: Account →
+   Account Analytics → Read, for this account. Don't reuse the deploy token: this one is stored on the live site.
+2. In your own Discord server, Channel settings → Integrations → Webhooks → New Webhook, and copy its URL. It's for
+   you as the site's operator; customers never see these alerts.
+3. Put `D1_USAGE_TOKEN=...` and `OPS_DISCORD_WEBHOOK=...` in `.env` and run `npm run deploy`. On Workers Paid,
+   add `D1_PLAN=paid` so it measures against the paid limits.
+
+The site looks every 15 minutes and says each level once a day.
+
 ## Local transcript-based post captions
 
 Post captions are composed from the worker's saved Whisper transcript using local code. No OpenAI or Anthropic key, model service, or per-caption API fee is required. Whisper still needs to be installed on the worker and downloads its speech model on first use.

@@ -19,6 +19,7 @@ import { planNext, tiktokBusy, TIKTOK_DAILY, bestHours, hoursLabel, nextOpenAt, 
 import { applyRules, lengthProblem, readRules } from "./posting-rules.mjs";
 import { keyConnection, siteConnection, zernioApiUrl, type Connection } from "./zernio-keys";
 import { pcAlerts } from "./alerts";
+import { d1UsageAlert } from "./d1-usage";
 
 type Env = Cloudflare.Env;
 type AccountRow = { id: string; owner: string; provider: string; platform: string; external_id: string; username: string; token_enc: string; token_expires_at: string; token_refreshed_at: string; connected_at: string; options: string | null; control: string | null; daily_limit: number | null; caption_template: string | null; zernio_key_id: string | null; key_label: string | null; key_enc: string | null };
@@ -93,6 +94,8 @@ export async function runPublisher(env: Env, now = Date.now()) {
   await pruneSources(env, now).catch(error => console.error("Source cleanup failed:", error));
   // Discord alerts when an owner's PC goes offline, falls behind or is back (one sync_state read until due).
   await pcAlerts(env.DB, env, now);
+  // The operator's Discord alert as the database nears its daily allowance (every 15 minutes, when set up).
+  await d1UsageAlert(env as Parameters<typeof d1UsageAlert>[0], now);
   if (!env.MEDIA_KEY || !env.PUBLIC_URL) return;
   const ig = instagramConfig(env);
   // Clips flagged before this point are looked at by every account below; flags set meanwhile (a trigger, real time)
