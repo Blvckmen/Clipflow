@@ -104,6 +104,22 @@ export async function learnFromViews(db: D1Database, owner: string) {
 
 // Everything the Analytics page shows for one workspace: what Clipflow did (clips captured, reviewed, posted) and,
 // where the platforms report it, how the posts did. Days are UTC dates, the last 14.
+// The summary kept for SUMMARY_MS per workspace (sync_state "analytics_summary:<owner>"). The Overview loads it every
+// five minutes while the dashboard is open and it reads the whole post and clip history (about 20k D1 rows), while
+// views only change hourly. A failure to store it just means it's worked out again next time.
+const SUMMARY_MS = 15 * 60_000;
+export const summaryKey = (owner: string) => "analytics_summary:" + owner;
+export async function cachedAnalyticsSummary(db: D1Database, owner: string, now = Date.now()) {
+  const kept = await db.prepare("SELECT at,note FROM sync_state WHERE key=?").bind(summaryKey(owner)).first<{ at: string; note: string | null }>().catch(() => null);
+  if (kept?.note && now - Date.parse(kept.at) < SUMMARY_MS && now >= Date.parse(kept.at)) {
+    try { return JSON.parse(kept.note) as Awaited<ReturnType<typeof analyticsSummary>>; } catch { /* worked out again below */ }
+  }
+  const summary = await analyticsSummary(db, owner, now);
+  await db.prepare("INSERT INTO sync_state (key,at,note) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET at=excluded.at,note=excluded.note")
+    .bind(summaryKey(owner), new Date(now).toISOString(), JSON.stringify(summary)).run().catch(error => console.error("Analytics summary not kept", error));
+  return summary;
+}
+
 export async function analyticsSummary(db: D1Database, owner: string, now = Date.now()) {
   const since = new Date(now - 13 * 86400_000).toISOString().slice(0, 10);
   const [totals, clips, top, streamers, accounts, postsDaily, clipsDaily, synced, measured] = await Promise.all([
@@ -113,9 +129,12 @@ export async function analyticsSummary(db: D1Database, owner: string, now = Date
       FROM posts WHERE owner=?1 AND state='published'`).bind(owner).first(),
     db.prepare(`SELECT count(*) AS total, sum(review='approved') AS approved, sum(review='rejected') AS rejected, sum(review='pending') AS pending,
       sum(reason='chat') AS chat, sum(reason='audio') AS audio FROM clips WHERE owner=?`).bind(owner).first(),
+    // The top 10 are picked before the joins, which otherwise ran for every published post (7.9k rows a load, 5.1k now).
     db.prepare(`SELECT p.id,p.clip_id,p.platform,p.permalink,p.published_at,p.views,p.likes,p.comments,p.shares,p.saves,s.name AS streamer,a.username AS account
-      FROM posts p LEFT JOIN clips c ON c.id=p.clip_id LEFT JOIN streamers s ON s.id=c.streamer_id LEFT JOIN accounts a ON a.id=p.account_id
-      WHERE p.owner=? AND p.state='published' ORDER BY coalesce(p.views,-1) DESC, p.published_at DESC LIMIT 10`).bind(owner).all(),
+      FROM (SELECT id,clip_id,platform,permalink,published_at,views,likes,comments,shares,saves,account_id FROM posts WHERE owner=? AND state='published'
+        ORDER BY coalesce(views,-1) DESC, published_at DESC LIMIT 10) p
+      LEFT JOIN clips c ON c.id=p.clip_id LEFT JOIN streamers s ON s.id=c.streamer_id LEFT JOIN accounts a ON a.id=p.account_id
+      ORDER BY coalesce(p.views,-1) DESC, p.published_at DESC`).bind(owner).all(),
     db.prepare(`SELECT s.id,s.name,s.platform,s.learned,
       (SELECT count(*) FROM clips c WHERE c.streamer_id=s.id) AS clips,
       (SELECT count(*) FROM clips c WHERE c.streamer_id=s.id AND c.review='approved') AS approved,

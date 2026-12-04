@@ -373,7 +373,7 @@ export async function POST(request:Request){
     try{const config=await connectionFor(env,db,owner,h.zernio_key_id);if(config)await deletePost(config,h.container_id);}
     catch(error){console.error("Zernio post cancel failed",error);}
    }
-   statements.push(db.prepare("DELETE FROM posts WHERE owner=? AND state!='published' AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)));
+   statements.push(db.prepare("DELETE FROM posts WHERE clip_id IN (SELECT value FROM json_each(?)) AND +owner=? AND +state!='published'").bind(JSON.stringify(ids),owner));
    // Their versions in other languages go too (files first, like the clips').
    const {results:versions}=await db.prepare("SELECT file_key FROM clip_translations WHERE owner=? AND file_key IS NOT NULL AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)).all<{file_key:string}>();
    for(let i=0;i<versions.length;i+=500)await bucket()?.delete(versions.slice(i,i+500).map(v=>v.file_key));

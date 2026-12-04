@@ -89,7 +89,8 @@ export async function deleteWorkspace(env: Env, db: D1Database, store: R2Bucket 
     const r = await db.prepare("DELETE FROM " + name + " WHERE " + cols.map(c => c + "=?").join(" OR ")).bind(...cols.map(() => owner)).run().catch(() => null);
     rows += r?.meta.changes ?? 0;
   }
-  // Alert state kept per workspace (lib/alerts.ts pcAlerts).
-  await db.prepare("DELETE FROM sync_state WHERE key=?").bind("pc_alert:" + owner).run().catch(() => {});
+  // State kept per workspace: PC alerts (lib/alerts.ts), its analytics summary, relearning and view syncs (lib/analytics.ts).
+  await db.prepare("DELETE FROM sync_state WHERE key IN (?,?,?) OR substr(key,1,?)=?")
+    .bind("pc_alert:" + owner, "analytics_summary:" + owner, "learn:" + owner, ("analytics:" + owner + ":").length, "analytics:" + owner + ":").run().catch(() => {});
   return { files, rows };
 }
