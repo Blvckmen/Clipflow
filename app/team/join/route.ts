@@ -13,7 +13,7 @@ export async function GET(request:Request){
  const user=await currentUser();
  if(!user){
   const path=signInPath();
-  if(path==="/")return back("Sign in to ClipFlow first, then open the invite link again.");
+  if(path==="/")return back("Sign in to Clipflow first, then open the invite link again.");
   return Response.redirect(origin+path+(path.includes("?")?"&":"?")+"return_to="+encodeURIComponent("/team/join?code="+code),302);
  }
  const db=database(),now=new Date().toISOString();

@@ -10,6 +10,7 @@ type ClipRow={id:string;streamer:string|null;created_at:string;duration:number;r
 
 // Team review (lib/team.mjs).
 // GET ?view=settings              the owner's team: members, the invite link's expiry and the rules.
+// GET ?view=teams                 how many teams this person clips for (the dashboard's Team review link).
 // GET ?view=summary               the owner's clips' team reactions, counted (the clip library's badges).
 // GET ?view=clip&clip=<id>[&w=]   one clip's reactions and reaction takes (the editor, and a clipper's clip).
 // GET [?w=<workspace>]            a clipper's review list: the workspaces they clip for and the chosen one's clips.
@@ -26,6 +27,11 @@ export async function GET(request:Request){
   const r=rules.results[0] as {approve_at:number|null;reject_at:number|null}|undefined;
   return json({members:(members.results as {member:string;name:string|null;added_at:string}[]).map(m=>({member:m.member,name:m.name??"A clipper",addedAt:m.added_at})),
    invite:invite.results[0]?{expiresAt:(invite.results[0] as {expires_at:string}).expires_at}:null,rules:{approveAt:r?.approve_at??null,rejectAt:r?.reject_at??null}});
+ }
+ // Whether this person clips for anyone's team: the dashboard's "Team review" link (app/team-link.tsx).
+ if(view==="teams"){
+  const n=(await db.prepare("SELECT COUNT(*) AS n FROM team_members WHERE member=?").bind(user.userId).first<{n:number}>())?.n??0;
+  return json({teams:n});
  }
  if(view==="summary"){
   // Clips waiting for review, and the newest others: the ones the library shows first.

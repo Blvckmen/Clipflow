@@ -20,10 +20,13 @@ export function HomeHero({ name, loaded, clips, more, channels, live, onOpen, on
   const picks = [...pending, ...clips.filter(c => c.review !== "pending")].slice(0, 3);
   const n = (v: number) => loaded ? String(v) + (more ? "+" : "") : "—";
   const first = name?.trim().split(/\s+/)[0];
+  // "back" only once there's something to come back to: a brand-new workspace gets a plain welcome. While loading it
+  // says "back", as most visits are returning ones, so they don't see it change.
+  const hello = !loaded || clips.length > 0 || channels > 0 ? "Welcome back" : "Welcome";
   return <section className="home-hero" aria-labelledby="home-title">
     <div className="home-copy">
       <p className="lp-kicker">Your creative space</p>
-      <h1 id="home-title">{first ? <>Welcome back, <em>{first}</em>.</> : <>Welcome back.</>}</h1>
+      <h1 id="home-title">{first ? <>{hello}, <em>{first}</em>.</> : <>{hello}.</>}</h1>
       <p className="home-lead">{!loaded ? "Loading your workspace…" : pending.length ? plural(pending.length, "clip") + " waiting for your review." : clips.length ? "You're all caught up." : "Your first clips will land here once a channel goes live."}</p>
       <dl className="home-stats">
         <div><dt>Clips</dt><dd>{n(clips.length)}</dd></div>

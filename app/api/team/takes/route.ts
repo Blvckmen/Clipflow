@@ -13,7 +13,7 @@ export async function POST(request:Request){
  const url=new URL(request.url),db=database(),access=await teamAccess(db,user,url.searchParams.get("w"));
  if(!access)return Response.json({error:"You're not on this team."},{status:403});
  const type=takeType(request.headers.get("content-type"));
- if(!type)return Response.json({error:"This browser recorded a format ClipFlow can't use. Try Chrome, Edge or Firefox."},{status:415});
+ if(!type)return Response.json({error:"This browser recorded a format Clipflow can't use. Try Chrome, Edge or Firefox."},{status:415});
  const declared=Number(request.headers.get("content-length"));
  if(declared>MAX_TAKE_BYTES)return Response.json({error:"That take is too big. Keep it to about the clip's length."},{status:413});
  const duration=Number(url.searchParams.get("duration")),clipId=url.searchParams.get("clip")??"";

@@ -4,7 +4,7 @@
 // owner approves and posts; this page never changes a clip itself (the owner's team rules may, lib/team.mjs).
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Film, Loader2, LogOut, MapPin, Mic, Trash2, Users, Video } from "lucide-react";
+import { Check, Film, Loader2, LogOut, MapPin, Mic, Scissors, Trash2, Users, Video } from "lucide-react";
 import { REACTIONS, clock } from "../../lib/team.mjs";
 import { readJson } from "../../lib/read-json.mjs";
 import { RecordTake } from "./record-take";
@@ -46,12 +46,13 @@ export function TeamReview({ initialWorkspace, problem }: { initialWorkspace: st
 
   return <div className="team-page">
     <header className="team-top">
-      <Link className="logo" href="/"><span>C</span>ClipFlow</Link>
+      <Link className="logo" href="/?own=1" aria-label="Clipflow home"><span><Scissors size={20} /></span>clipflow<span className="logo-dot">.</span></Link>
       {feed && feed.workspaces.length > 1 && <select aria-label="Team" value={feed.workspace} onChange={e => setWorkspace(e.target.value)}>{feed.workspaces.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select>}
+      {feed?.role === "clipper" && <Link className="secondary" href="/?own=1">Your own workspace</Link>}
     </header>
     <div className="team-body">
       <div className="page-heading"><div><span className="eyebrow">TEAM REVIEW</span><h1>{feed ? (feed.role === "owner" ? "Your clips" : feed.label) : "Loading…"}</h1>
-        <p>{feed?.role === "clipper" ? "React to clips before they're posted. The owner decides what goes out." : "How your clippers see your clips. Invite them from Settings → Team."}</p></div>
+        {feed && <p>{feed.role === "clipper" ? "React to clips before they're posted. The owner decides what goes out." : "How your clippers see your clips. Invite them from Settings → Team."}</p>}</div>
         {feed?.role === "clipper" && <button className="secondary" onClick={() => { if (window.confirm("Leave this team? You'll need a new invite link to come back.")) void post({ action: "leave", w: feed.workspace }).then(ok => { if (ok) { setWorkspace(null); } }); }}><LogOut size={14} />Leave team</button>}
       </div>
       {error && <div className="error" role="alert">{error}<button onClick={() => setError("")}>Dismiss</button></div>}

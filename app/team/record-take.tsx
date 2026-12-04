@@ -39,7 +39,7 @@ export function RecordTake({ clipSrc, clipId, workspace, duration, onClose, onSa
     const s = stream.current, v = clip.current;
     if (!s || !v) return;
     const type = pickType(mode === "camera" ? VIDEO_TYPES : AUDIO_TYPES);
-    if (!type) { setError("This browser can't record in a format ClipFlow uses. Try Chrome, Edge or Firefox."); return; }
+    if (!type) { setError("This browser can't record in a format Clipflow uses. Try Chrome, Edge or Firefox."); return; }
     setPhase("countdown"); setCount(3);
     let n = 3;
     const tick = window.setInterval(() => {

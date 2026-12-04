@@ -33,5 +33,5 @@ export async function teamSummary(db: D1Database, workspace: string, clipIds: st
 // The streamers a workspace clips, as its name for its clippers ("Kai, Enzo").
 export async function workspaceLabel(db: D1Database, workspace: string) {
   const rows = (await db.prepare("SELECT name FROM streamers WHERE owner=? ORDER BY name LIMIT 4").bind(workspace).all<{ name: string }>()).results;
-  return rows.length ? rows.slice(0, 3).map(r => r.name).join(", ") + (rows.length > 3 ? " and more" : "") : "A ClipFlow workspace";
+  return rows.length ? rows.slice(0, 3).map(r => r.name).join(", ") + (rows.length > 3 ? " and more" : "") : "A Clipflow workspace";
 }
