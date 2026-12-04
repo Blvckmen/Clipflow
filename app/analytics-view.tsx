@@ -60,7 +60,7 @@ export function AnalyticsView({ analytics, hasAccounts, brand, platformName, onC
   const engagement = t.views ? ((t.likes ?? 0) + (t.comments ?? 0) + (t.shares ?? 0) + (t.saves ?? 0)) / t.views : null;
   const status = analytics.noAccess ? "Your Zernio plan doesn't include analytics, so views and likes can't be read. Clipflow's own numbers below still update."
     : !t.published ? "Views, likes and comments appear here once clips are posted."
-    : t.measured ? "Views, likes and comments come from the platforms through Zernio, refreshed about hourly" + (t.metrics_at ? "; last read " + when(t.metrics_at) : "") + "."
+    : t.measured ? "Views, likes and comments come from the platforms through Zernio, refreshed about hourly" + ((analytics.syncedAt ?? t.metrics_at) ? "; last read " + when((analytics.syncedAt ?? t.metrics_at)!) : "") + "."
     : "Posts are published; their first numbers arrive within about an hour.";
   const tile = (label: string, value: string, detail: string) => <div className="metric"><div>{label}</div><strong>{value}</strong><p>{detail}</p></div>;
   return <>

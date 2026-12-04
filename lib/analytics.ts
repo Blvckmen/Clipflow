@@ -47,16 +47,20 @@ export async function syncAnalytics(env: Env, now = Date.now()) {
             for (const entry of entries) {
               const m: ZernioMetrics = entry.analytics ?? {};
               // Match Clipflow's post by the platform's post id, or by the Zernio post it was sent as. The unary + keeps
-              // SQLite on the media/container indexes rather than walking all the owner's published posts.
-              updates.push(db.prepare(`UPDATE posts SET views=?,likes=?,comments=?,shares=?,saves=?,metrics_at=?
-                WHERE id IN (SELECT id FROM posts WHERE media_id=? UNION ALL SELECT id FROM posts WHERE container_id=?) AND +owner=? AND +state='published' AND +platform=?`)
+              // SQLite on the media/container indexes rather than walking all the owner's published posts. Only posts
+              // whose numbers changed (or were never read) are written: rewriting every post hourly used most of D1's
+              // daily write allowance. When the numbers were last read is sync_state's time (analyticsSummary syncedAt).
+              updates.push(db.prepare(`UPDATE posts SET views=?1,likes=?2,comments=?3,shares=?4,saves=?5,metrics_at=?6
+                WHERE id IN (SELECT id FROM posts WHERE media_id=?7 UNION ALL SELECT id FROM posts WHERE container_id=?8) AND +owner=?9 AND +state='published' AND +platform=?10
+                AND (metrics_at IS NULL OR views IS NOT ?1 OR likes IS NOT ?2 OR comments IS NOT ?3 OR shares IS NOT ?4 OR saves IS NOT ?5)`)
                 .bind(count(m.views), count(m.likes), count(m.comments), count(m.shares), count(m.saves), iso, entry.platformPostId ?? "", post.latePostId ?? post._id, owner, entry.platform));
             }
           }
           if (page >= pages) break;
         }
-        for (let i = 0; i < updates.length; i += 50) await db.batch(updates.slice(i, i + 50));
-        if (updates.length) measured = true;
+        // Relearn only when some post's numbers actually changed.
+        for (let i = 0; i < updates.length; i += 50)
+          if ((await db.batch(updates.slice(i, i + 50))).some(r => (r.meta?.changes ?? 0) > 0)) measured = true;
       } catch (error) {
         // A plan without analytics (older Zernio plans need an add-on): try again tomorrow, not every hour.
         if (error instanceof ZernioError && (error.code === "analytics_addon_required" || error.status === 403)) note = "no-access";
