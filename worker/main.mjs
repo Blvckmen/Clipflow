@@ -11,7 +11,7 @@ const qualityOf = (settings, id) => settings?.streamers?.find(s => s.id === id)?
 const durationOf = (settings, id) => settings?.streamers?.find(s => s.id === id)?.duration ?? settings?.duration ?? 30;
 import { chatSpike, commandTrigger, perSecond } from "./highlights.mjs";
 import { eventText, openChat } from "./chat.mjs";
-import { PROBE_TIMEOUT_MS, lift, probeLive, processWindow, streamlink } from "./media.mjs";
+import { PROBE_TIMEOUT_MS, lift, probeLive, processWindow, sourceWords, streamlink } from "./media.mjs";
 import { checkHealth, codeStamp } from "./health.mjs";
 import { normalizeEdit } from "./edit.mjs";
 import { makeHighlightVideo } from "./highlights-video.mjs";
@@ -1220,7 +1220,18 @@ async function rerender(job) {
     const info = job.source?.width ? job.source : await videoInfo(source, controller.signal);
     const edit = normalizeEdit(job.edit, { duration: info.duration || job.source?.duration || 600 });
     const out = join(scratch, "render-" + job.rev + ".mp4");
-    const result = await renderClip(source, { edit, words: job.edit.words ?? job.words ?? [], width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [], quality: qualityOf(config, job.streamerId) }, out, controller.signal);
+    // "Add subtitles" in the editor (app/api/clips/[id]/transcribe), for a clip made without words: transcribe its
+    // source first and save the words, which the dashboard keeps only if the clip still has none.
+    let words = job.edit.words ?? job.words ?? [];
+    if (job.edit?.retranscribe && !words.length) {
+      const wordsFile = join(scratch, "words-" + job.rev + ".json");
+      await whisper(source, wordsFile, { signal: controller.signal, timeout: 600_000 });
+      words = sourceWords(JSON.parse(await readFile(wordsFile, "utf8")).segments, 0, Infinity);
+      const saved = await withRetry(() => api("/api/worker/clips/" + job.id + "/transcript", { method: "POST", body: JSON.stringify({ words }) }), { signal: controller.signal });
+      if (!saved.ok) throw new Error("transcript save HTTP " + saved.status);
+      console.log("Transcribed clip", job.id, "for its subtitles (" + words.length + " words)");
+    }
+    const result = await renderClip(source, { edit, words, width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [], quality: qualityOf(config, job.streamerId) }, out, controller.signal);
     // A clipper's reaction take laid over it (team review, edit.reaction). A take that's gone or won't mix leaves the
     // clip as rendered, with a note, rather than failing the render.
     if (edit.reaction) {

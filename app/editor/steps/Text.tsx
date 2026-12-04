@@ -16,8 +16,8 @@ const alignLabels: Record<string, string> = { left: "Left", center: "Centre", ri
 const hookAnimLabels: Record<string, string> = { pop: "Pop in", fade: "Fade in and out", none: "None" };
 type Timeline = ClipTimeline;
 
-export function Text({ bundle, edit, tools, words, time, seek, tl, panel, setPanel, video }: {
-  bundle: Bundle; edit: Edit; tools: Tools; words: Word[]; time: number; seek: (t: number) => void; tl: Timeline | null;
+export function Text({ bundle, edit, tools, words, time, seek, tl, panel, setPanel, video, reload }: {
+  bundle: Bundle; edit: Edit; tools: Tools; words: Word[]; time: number; seek: (t: number) => void; tl: Timeline | null; reload?: () => void;
   panel: TextPanel; setPanel: (p: TextPanel) => void; video: RefObject<HTMLVideoElement | null>;
 }) {
   const c = edit.captions, titleOn = edit.hook.on !== false;
@@ -30,7 +30,7 @@ export function Text({ bundle, edit, tools, words, time, seek, tl, panel, setPan
     {bundle.legacy && panel !== "title" && <p className="hint">This clip&apos;s subtitles are part of the picture, so they can&apos;t be changed here.</p>}
     {panel === "subtitles" && !bundle.legacy && <Subtitles edit={edit} tools={tools} />}
     {panel === "title" && <Title edit={edit} tools={tools} words={words} video={video} streamer={bundle.streamer} />}
-    {panel === "transcript" && !bundle.legacy && <Transcript bundle={bundle} edit={edit} tools={tools} words={words} time={time} seek={seek} tl={tl} />}
+    {panel === "transcript" && !bundle.legacy && (words.length ? <Transcript bundle={bundle} edit={edit} tools={tools} words={words} time={time} seek={seek} tl={tl} /> : <NoWords bundle={bundle} reload={reload} />)}
   </>;
 }
 
@@ -38,6 +38,29 @@ function Chip({ id, label, lane, on, panel, setPanel, onToggle }: { id: TextPane
   return <div className={"text-chip " + lane + (panel === id ? " active" : "") + (on === false ? " off" : "")}>
     <button type="button" role="tab" aria-selected={panel === id} onClick={() => setPanel(id)}>{label}</button>
     {onToggle && <label className="chip-switch" title={on ? "Shown: click to hide" : "Hidden: click to show"}><input type="checkbox" checked={!!on} onChange={e => onToggle(e.target.checked)} /><span aria-hidden /></label>}
+  </div>;
+}
+
+// A clip made without words (its transcription was too slow on a busy PC, or transcription was off): the worker can
+// transcribe it now and re-render it with subtitles (app/api/clips/[id]/transcribe).
+function NoWords({ bundle, reload }: { bundle: Bundle; reload?: () => void }) {
+  const [busy, setBusy] = useState(false), [note, setNote] = useState("");
+  const waiting = !!(bundle.edit as { retranscribe?: boolean } | null)?.retranscribe;
+  if (waiting) return <p className="muted">Transcribing on your PC. The clip is re-rendered with subtitles in a few minutes; open it again then to edit the words.</p>;
+  const ask = async () => {
+    setBusy(true); setNote("");
+    try {
+      const r = await fetch("/api/clips/" + bundle.id + "/transcribe", { method: "POST" });
+      const body = await r.json().catch(() => ({})) as { error?: string };
+      if (!r.ok) throw new Error(body.error || "Couldn't ask for subtitles.");
+      reload?.();
+    } catch (e) { setNote(e instanceof Error ? e.message : "Couldn't ask for subtitles."); setBusy(false); }
+  };
+  return <div>
+    <p className="muted">No speech was transcribed for this clip.</p>
+    <button type="button" className="secondary" disabled={busy} onClick={() => void ask()}>{busy ? "Asking…" : "Add subtitles"}</button>
+    <p className="hint">Your PC transcribes the clip and re-renders it with subtitles on. Unsaved changes here are kept only if you save them first.</p>
+    {note && <p className="error" role="alert">{note}</p>}
   </div>;
 }
 

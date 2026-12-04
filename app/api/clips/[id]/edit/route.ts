@@ -56,6 +56,8 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
  // Its editable copy was removed after SOURCE_KEEP_DAYS (lib/sources.ts): nothing left to re-render from.
  if(source.pruned&&!clip.source_key)return Response.json({error:"This clip's editable copy was removed to save storage, so it can't be re-edited. The finished clip is unchanged."},{status:409});
  let edit;try{edit=normalizeEdit(body.edit,{duration:source.duration});}catch(error){return Response.json({error:(error as Error).message+"."},{status:400});}
+ // A pending "Add subtitles" request (app/api/clips/[id]/transcribe) survives saves made before the worker gets to it.
+ if((parse(clip.edit) as {retranscribe?:boolean}|null)?.retranscribe)(edit as Record<string,unknown>).retranscribe=true;
  // A reaction take must be this workspace's (team review, app/api/team/takes); a copy of a clip keeps its original's.
  const reaction=(edit as {reaction?:{take:string}}).reaction;
  if(reaction&&!await db.prepare("SELECT 1 FROM reaction_takes WHERE id=? AND workspace=?").bind(reaction.take,owner).first())return Response.json({error:"That reaction take is gone. Pick another one, or take the reaction off."},{status:400});

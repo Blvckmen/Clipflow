@@ -37,13 +37,15 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
   useEffect(() => {
     fetch("/api/backgrounds?for=" + clipId).then(r => (r.ok ? r.json() : {}) as Promise<{ backgrounds?: BgVideo[]; clips?: BgClip[] }>).then(b => { setBackgrounds(b.backgrounds ?? []); setBgClips(b.clips ?? []); }).catch(() => {});
   }, [clipId]);
+  // loads: bumped to fetch the clip again (after "Add subtitles" queues a transcription).
+  const [loads, setLoads] = useState(0);
   useEffect(() => {
     let live = true;
     apiFetch("/api/clips/" + clipId + "/edit").then(async r => { const body = await readJson<Bundle & { error?: string }>(r); if (!r.ok) throw new Error(body.error); return body; })
       .then(b => { if (!live) return; setBundle(b); setEditState(b.edit && { ...b.edit, hook: { ...HOOK_DEFAULT, ...b.edit.hook } }); })
       .catch(e => live && setError(e instanceof Error ? e.message : "Couldn't open this clip."));
     return () => { live = false; };
-  }, [clipId]);
+  }, [clipId, loads]);
 
   // Unsaved changes: closing (Esc, the Clips button) or leaving the page asks first instead of dropping them.
   const opened = useMemo(() => bundle?.edit ? JSON.stringify({ ...bundle.edit, hook: { ...HOOK_DEFAULT, ...bundle.edit.hook } }) : null, [bundle]);
@@ -165,7 +167,7 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
       <section className="editor-panel">
         <div className="editor-controls">
           {step === "cut" && <CutFrame bundle={bundle} edit={edit} tools={tools} video={video} time={time} setTrim={setTrim} backgrounds={backgrounds} bgClips={bgClips} outputQuality={outputQuality} />}
-          {step === "text" && <Text bundle={bundle} edit={edit} tools={tools} words={words} time={time} seek={seek} tl={tl} panel={panel} setPanel={setPanel} video={video} />}
+          {step === "text" && <Text bundle={bundle} edit={edit} tools={tools} words={words} time={time} seek={seek} tl={tl} panel={panel} setPanel={setPanel} video={video} reload={() => setLoads(n => n + 1)} />}
           {step === "extras" && <Extras bundle={bundle} edit={edit} tools={tools} words={words} tl={tl} seek={seek} />}
           {step === "review" && <Review bundle={bundle} dirty={dirty} onRestore={restore} saveStyle={saveStyle} setSaveStyle={setSaveStyle} onCopy={onCopied ? () => void makeCopy() : undefined} copying={copying} />}
         </div>
