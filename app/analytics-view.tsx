@@ -17,7 +17,7 @@ export type Analytics = {
   // chat weight the worker learned for each streamer.
   insights?: { all: Finding[]; measured: number; streamers: { id: string; name: string; findings: Finding[]; chatWeight: number | null }[] };
 };
-type Finding = { kind: string; text: string; ratio: number; n: number };
+type Finding = { kind: string; text: string; ratio: number; n: number; other?: number; early?: boolean };
 
 const compact = (n: Num) => n === null || n === undefined ? "—" : Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 const full = (n: Num) => n === null || n === undefined ? "—" : Intl.NumberFormat().format(n);
@@ -42,12 +42,15 @@ function DailyBars({ title, unit, data }: { title: string; unit: string; data: {
 function WhatWorks({ insights }: { insights: NonNullable<Analytics["insights"]> }) {
   const lean = (w: number) => w > 0.55 ? "leans on chat (" + Math.round(w * 100) + "%) when picking moments" : w < 0.45 ? "leans on loudness (" + Math.round((1 - w) * 100) + "%) when picking moments" : "weighs chat and loudness evenly";
   const empty = !insights.all.length && !insights.streamers.length;
-  return <section className="panel what-works"><div className="panel-heading"><div><h2>What works</h2><p>From {insights.measured} measured post{insights.measured === 1 ? "" : "s"}: typical (median) views, compared</p></div></div>
+  const anyEarly = [...insights.all, ...insights.streamers.flatMap(s => s.findings)].some(f => f.early);
+  // "4 vs 12 posts" when both sides are known (the group, then what it was compared with); an early sign says so.
+  const item = (f: Finding) => <li key={f.kind} className={f.early ? "early" : undefined}>{f.early && <span className="tag amber">Early sign</span>} {f.text} <small className="muted">({f.other !== undefined ? f.n + " vs " + f.other : f.n} posts)</small></li>;
+  return <section className="panel what-works"><div className="panel-heading"><div><h2>What works</h2><p>From {insights.measured} measured post{insights.measured === 1 ? "" : "s"}: typical (median) views, compared{anyEarly ? ". An early sign rests on fewer than 8 posts on one side, so a few more posts can change it." : ""}</p></div></div>
     {empty ? <div className="empty"><p>Clipflow needs at least 10 measured posts{insights.measured ? " (" + insights.measured + " so far)" : ""} before it can say which kinds of clips do best. It keeps learning as views come in.</p></div>
       : <div className="what-works-body">
-        {insights.all.length > 0 && <div className="what-works-group"><strong>All streamers</strong><ul>{insights.all.map(f => <li key={f.kind}>{f.text} <small className="muted">({f.n} posts)</small></li>)}</ul></div>}
+        {insights.all.length > 0 && <div className="what-works-group"><strong>All streamers</strong><ul>{insights.all.map(item)}</ul></div>}
         {insights.streamers.map(s => <div key={s.id} className="what-works-group"><strong>{s.name}</strong><ul>
-          {s.findings.map(f => <li key={f.kind}>{f.text} <small className="muted">({f.n} posts)</small></li>)}
+          {s.findings.map(item)}
           {s.chatWeight !== null && <li className="learned">The worker {lean(s.chatWeight)} for {s.name}.</li>}
         </ul></div>)}
       </div>}

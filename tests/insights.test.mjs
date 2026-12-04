@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findings, learnedChatWeight, MIN_POSTS, CHAT_WEIGHT } from "../lib/insights.mjs";
+import { findings, learnedChatWeight, MIN_POSTS, CHAT_WEIGHT, SOLID_GROUP } from "../lib/insights.mjs";
 
 const post = (reason, views, duration = 45, hook = true) => ({ reason, views, duration, hook });
 
@@ -29,6 +29,22 @@ test("lengths and hooks are compared too", () => {
   const kinds = findings(rows).map(x => x.kind);
   assert.ok(kinds.includes("length") && kinds.includes("hook"));
   assert.match(findings(rows).find(x => x.kind === "length").text, /25-40s/);
+});
+
+test("a finding from a handful of posts is an early sign, with both sides counted, and comes after solid ones", () => {
+  // 6 chat-spike clips against 6 loud ones: a clear difference, but few posts on each side.
+  const few = [...Array.from({ length: 6 }, () => post("chat", 4000)), ...Array.from({ length: 6 }, () => post("audio", 500))];
+  const early = findings(few).find(x => x.kind === "reason");
+  assert.deepEqual([early.n, early.other, early.early], [6, 6, true]);
+  // The same difference with SOLID_GROUP or more on both sides is solid.
+  const many = [...Array.from({ length: SOLID_GROUP }, () => post("chat", 4000)), ...Array.from({ length: SOLID_GROUP }, () => post("audio", 500))];
+  const solid = findings(many).find(x => x.kind === "reason");
+  assert.deepEqual([solid.n, solid.other, solid.early], [SOLID_GROUP, SOLID_GROUP, false]);
+  // Solid findings are listed before early signs, even when an early sign shows the bigger difference.
+  const mixed = [...Array.from({ length: 9 }, (_, i) => post(i < 3 ? "command" : "chat", i < 3 ? 90000 : 4000, 30, true)), ...Array.from({ length: 9 }, () => post("audio", 500, 70, false))];
+  const order = findings(mixed).map(x => x.early);
+  assert.ok(order.includes(true) && order.includes(false), "both kinds present: " + JSON.stringify(findings(mixed)));
+  assert.deepEqual(order, [...order].sort((a, b) => Number(a) - Number(b)), "no solid finding after an early one");
 });
 
 test("the learned chat weight leans towards whatever did better, within limits", () => {

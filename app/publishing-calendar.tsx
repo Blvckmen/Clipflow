@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, ExternalLink, Flame, Loader2, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import { viralityLabel } from "../lib/virality.mjs";
+import { MIN_MEASURED } from "../lib/posting-plan.mjs";
 import { readJson } from "../lib/read-json.mjs";
 import type { AccountOptions } from "../lib/account-options";
 
@@ -11,7 +12,8 @@ import type { AccountOptions } from "../lib/account-options";
 // Each account can be set to auto-schedule: its day's posts spread evenly across its posting hours.
 type Kind = "posted" | "planned" | "scheduled" | "posting" | "held" | "later";
 type Item = { id: string; clip_id: string; account_id: string; streamer: string | null; score: number | null; duration: number | null; draft: number; kind: Kind; at: string | null; permalink?: string | null; views?: number | null; note?: string | null };
-type CalAccount = { id: string; platform: string; username: string; limit: number; gapMinutes: number; spread: boolean; hours: string; hoursLabel: string; timeZone: string; paused: boolean };
+// hoursLearned: false while "best hours" are still the usual evening hours (fewer than MIN_MEASURED measured posts).
+type CalAccount = { id: string; platform: string; username: string; limit: number; gapMinutes: number; spread: boolean; hours: string; hoursLabel: string; hoursLearned?: boolean | null; hoursMeasured?: number; timeZone: string; paused: boolean };
 type Calendar = { now: string; accounts: CalAccount[]; items: Item[] };
 type Mutate = (body: unknown) => Promise<unknown>;
 
@@ -116,7 +118,7 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
       <ul>{(cal?.accounts ?? []).map(a => <li key={a.id} className={a.spread ? "on" : ""}>
         {brand(platformName(a.platform))}
         <div><strong>@{a.username}{a.paused && <span className="tag amber">Paused</span>}</strong>
-          <small>{a.spread ? "Every " + (a.gapMinutes >= 60 ? Math.round(a.gapMinutes / 6) / 10 + " h" : a.gapMinutes + " min") + " · " : ""}{a.hours === "any" ? "Any time" : (a.hours === "best" ? "Best hours " : "") + a.hoursLabel} · {a.limit} a day</small></div>
+          <small>{a.spread ? "Every " + (a.gapMinutes >= 60 ? Math.round(a.gapMinutes / 6) / 10 + " h" : a.gapMinutes + " min") + " · " : ""}{a.hours === "any" ? "Any time" : a.hours === "best" && a.hoursLearned === false ? "Usual evening hours " + a.hoursLabel + " until its best hours are learned (" + (a.hoursMeasured ?? 0) + " of " + MIN_MEASURED + " posts measured)" : (a.hours === "best" ? "Best hours " : "") + a.hoursLabel} · {a.limit} a day</small></div>
         <label className="switch" title={a.spread ? "Turn auto-scheduling off" : "Turn auto-scheduling on"}><input type="checkbox" checked={a.spread} disabled={busy} onChange={e => autoSchedule(a.id, e.target.checked)} /><span aria-hidden /><em>{a.spread ? "Auto" : "Off"}</em></label>
       </li>)}</ul>
     </section>

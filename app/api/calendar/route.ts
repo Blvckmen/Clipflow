@@ -1,7 +1,7 @@
 import { currentUser } from "../../auth";
 import { database } from "../../../db/raw";
 import { readOptions } from "../../../lib/account-options";
-import { postingHours } from "../../../lib/publisher";
+import { postingHoursInfo } from "../../../lib/publisher";
 import { forecast, hoursLabel, spreadGap } from "../../../lib/posting-plan.mjs";
 export const dynamic="force-dynamic";
 
@@ -34,12 +34,12 @@ export async function GET(request:Request){
   const summary=[];
   for(const a of accounts){
    const options=readOptions(a.options), limit=options.dailyLimit??a.daily_limit??5;
-   const hours=await postingHours(db,a.id,options,now), autoGap=spreadGap(hours,limit,options.gapMinutes,options.spread);
+   const learnt=await postingHoursInfo(db,a.id,options,now), hours=learnt.hours, autoGap=spreadGap(hours,limit,options.gapMinutes,options.spread);
    const queue=up.filter(p=>p.account_id===a.id&&p.state==="queued").map(p=>({id:p.id,createdAt:Date.parse(p.created_at),due:Date.parse(p.next_attempt_at),byHand:!!p.queued_by_hand}));
    // One in flight: it counts as sent now, and the rest wait behind it.
    const busy=up.some(p=>p.account_id===a.id&&p.state==="processing");
    Object.assign(planned,forecast({platform:a.platform,limit,gapMinutes:options.gapMinutes,autoGapMinutes:autoGap,hours,timeZone:options.timeZone,holdWhenFull:options.whenFull==="review",sent:[...sent.filter(s=>s.account_id===a.id).map(s=>Date.parse(s.at)),...(busy?[now]:[])],queue,now}));
-   summary.push({id:a.id,platform:a.platform,username:a.username,limit,gapMinutes:autoGap,spread:options.spread,hours:options.hours,hoursLabel:hours?hoursLabel(hours):"any time",timeZone:options.timeZone,paused:(a.control??"running")!=="running"});
+   summary.push({id:a.id,platform:a.platform,username:a.username,limit,gapMinutes:autoGap,spread:options.spread,hours:options.hours,hoursLabel:hours?hoursLabel(hours):"any time",hoursLearned:learnt.learned,hoursMeasured:learnt.measured,timeZone:options.timeZone,paused:(a.control??"running")!=="running"});
   }
   const iso=(ms:number|undefined)=>ms===undefined?null:new Date(ms).toISOString();
   const items=[

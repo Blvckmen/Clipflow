@@ -158,11 +158,16 @@ function zernioAdapter(config: Connection, account: AccountRow): Adapter {
 // The hours of the day an account posts in (options.hours): a fixed window, or its best hours from the views of its
 // posts over the last 90 days (posts_account_published, at most 300 rows). null: any time.
 export async function postingHours(db: D1Database, accountId: string, options: ReturnType<typeof readOptions>, now: number): Promise<number[] | null> {
-  if (options.hours === "any") return null;
-  if (options.hours === "window") return windowHours(options.hoursFrom, options.hoursTo);
+  return (await postingHoursInfo(db, accountId, options, now)).hours;
+}
+// The same, saying whether best hours were learned from views yet (learned: null for "any time" and a set window) and
+// how many measured posts they come from, for the calendar.
+export async function postingHoursInfo(db: D1Database, accountId: string, options: ReturnType<typeof readOptions>, now: number): Promise<{ hours: number[] | null; learned: boolean | null; measured: number }> {
+  if (options.hours === "any") return { hours: null, learned: null, measured: 0 };
+  if (options.hours === "window") return { hours: windowHours(options.hoursFrom, options.hoursTo), learned: null, measured: 0 };
   const { results } = await db.prepare("SELECT published_at,views FROM posts WHERE account_id=? AND state='published' AND views IS NOT NULL AND published_at>=? ORDER BY published_at DESC LIMIT 300")
     .bind(accountId, new Date(now - 90 * 24 * 3600_000).toISOString()).all<{ published_at: string; views: number }>();
-  return bestHours(results.map(p => ({ at: Date.parse(p.published_at), views: p.views })), options.timeZone).hours;
+  return bestHours(results.map(p => ({ at: Date.parse(p.published_at), views: p.views })), options.timeZone);
 }
 
 async function runAccount(env: Env, adapter: Adapter, account: AccountRow, now: number) {

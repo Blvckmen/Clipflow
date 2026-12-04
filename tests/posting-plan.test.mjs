@@ -94,7 +94,7 @@ test("posting hours: windows wrap past midnight and the clock follows the time z
 test("bestHours learns from this account's views, and uses evenings until it can", async () => {
   const { bestHours, DEFAULT_BEST_HOURS, MIN_MEASURED } = await import("../lib/posting-plan.mjs");
   const at = h => Date.UTC(2026, 10, 1 + (h % 7), h, 10);
-  assert.deepEqual(bestHours([{ at: at(9), views: 100 }], "UTC"), { hours: DEFAULT_BEST_HOURS, learned: false });
+  assert.deepEqual(bestHours([{ at: at(9), views: 100 }], "UTC"), { hours: DEFAULT_BEST_HOURS, learned: false, measured: 1 }, "says how far it has got");
   // Morning posts do far better than evening ones.
   const posts = [];
   for (let i = 0; i < MIN_MEASURED; i++) posts.push({ at: at(8 + (i % 3)), views: 5000 }, { at: at(20 + (i % 2)), views: 50 });
