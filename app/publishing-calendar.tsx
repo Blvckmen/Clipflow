@@ -6,7 +6,7 @@ import { MIN_MEASURED } from "../lib/posting-plan.mjs";
 import { readJson } from "../lib/read-json.mjs";
 import type { AccountOptions } from "../lib/account-options";
 
-// Publishing → Calendar: a week of posts per day. What went out, and when everything still queued will go out, as
+// Publishing → Queue → Week: a week of posts per day. What went out, and when everything still queued will go out, as
 // forecast by the server with the publisher's own rules (GET /api/calendar). Planned posts can be moved: click one to
 // pick a time, post it now or hand it back to automatic; on a computer, drag it to another day (same time of day).
 // Each account can be set to auto-schedule: its day's posts spread evenly across its posting hours.

@@ -1322,3 +1322,5 @@ button.account-streamers{max-width:none;justify-self:start}
 .settings-main>.alerts-panel{margin-top:18px}
 /* Settings → Look & backgrounds (moved from its own page): the settings column already spaces its panels. */
 .settings-main>.background-library,.settings-main>.split-settings{margin-top:0}
+/* The Queue's List / Week switch, in the page heading (app/workspace.tsx). */
+.heading-actions .view-switch button{padding:7px 16px}
