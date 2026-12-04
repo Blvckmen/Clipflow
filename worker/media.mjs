@@ -130,14 +130,17 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     const visualPromise=exact?Promise.resolve([]):visualChanges(raw,energy.length,signal);
     // Transcription, subtitles and the automatic hook: `text` is the streamer's choices, without it the workspace's
     // (clipTextFor). Whisper runs when any of the three needs it; with all three off there are no sentence-aligned cuts.
-    const own=text??clipTextFor(settings), transcribe=own.transcribe, captions=own.subtitles;
+    const own=text??clipTextFor(settings), transcribe=own.transcribe;
+    let captions=own.subtitles, noSubtitles=null;
     if(transcribe)try {
       // The kept-loaded transcriber (whisper.mjs) when it can, else a process of its own.
       await whisper(raw,wordsFile,{hint,python,signal,timeout:600_000});
       segments=JSON.parse(await readFile(wordsFile,"utf8")).segments;
     } catch(error) {
-      // Sentence snapping is a refinement; only captions make the transcript mandatory.
-      if(captions||signal.aborted)throw error;
+      // Sentence snapping is a refinement; only captions make the transcript mandatory. Even then a transcription that
+      // was too slow (a busy PC) doesn't cost the moment: the clip is made without subtitles, and says so.
+      if(signal.aborted||(captions&&!/timed out/.test(error.message)))throw error;
+      if(captions){captions=false;noSubtitles="transcription took too long";}
     }
     const duration=settings.duration, total=energy.length;
     let start,end,rating=null,visual=[],speech=[];
@@ -229,7 +232,7 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
     const meta={edit,words,...(ai?.caption&&{postCaption:ai.caption}),signals,source:{width:info.width,height:info.height,duration:Math.round((info.duration||to-from)*100)/100,face,content},sourceSha:clipHash(sourceBytes),sourceSize:sourceBytes.length};
     await writeFile(join(dir,"meta.json"),JSON.stringify(meta));
     took("render");
-    return {...rendered,start,end,timings};
+    return {...rendered,start,end,timings,...(noSubtitles&&{noSubtitles})};
   } finally {
     for(const path of [raw,energyFile,wordsFile])await rm(path,{force:true});
   }

@@ -85,10 +85,36 @@ const turn = oneAtATime();
 // of emoji), and with any half already on its own replaced: Whisper's tokenizer refuses a lone half.
 export const hintText = hint => [...String(hint ?? "")].slice(0, 200).join("").toWellFormed();
 
+// Keeping up when the PC is busy. Whisper runs on the CPU, which a busy stream shares with recording, rendering and the
+// local AI: in late November (n3on, 2xrakai) each clip's transcription took longer than the last (2, 3, 6, 9 minutes)
+// until one passed the 10-minute limit. After a transcription slower than SLOW_MS (or one that timed out), clips use the
+// faster BUSY_MODEL for the next BUSY_MS; each slow one extends that. Only when the model wasn't chosen by the caller.
+export const SLOW_MS = 4 * 60_000, BUSY_MS = 30 * 60_000, BUSY_MODEL = "base";
+const QUICKER = ["tiny", "tiny.en", "base", "base.en"];
+let busyUntil = 0;
+/** The model for a clip: the setting, or BUSY_MODEL while the PC is busy (never a slower one than the setting). */
+export function clipModel(now = Date.now(), setting = defaultModel) { return now < busyUntil && !QUICKER.includes(setting) ? BUSY_MODEL : setting; }
+/** Records how long a transcription took (ms, or Infinity when it timed out). */
+export function noteTranscription(ms, now = Date.now()) { if (ms > SLOW_MS) busyUntil = now + BUSY_MS; }
+export const resetBusy = () => { busyUntil = 0; };
+
 // Writes Whisper's words for `source` to `target` (captions.py's {"segments": [...]} JSON).
-// model: a Whisper model name (the setting above unless given); hint: names and titles to spell right.
-export async function transcribe(source, target, { hint = "", model = defaultModel, language = defaultLanguage, python = process.env.PYTHON || "python", signal, timeout = 600_000 } = {}) {
+// model: a Whisper model name (clipModel() unless given); hint: names and titles to spell right.
+
+export async function transcribe(source, target, { hint = "", model, language = defaultLanguage, python = process.env.PYTHON || "python", signal, timeout = 600_000 } = {}) {
   hint = hintText(hint);
+  if (!model) {
+    model = clipModel();
+    if (model !== defaultModel) console.log("Transcribing with the faster " + model + " model while the PC is busy");
+    const started = Date.now();
+    try { const done = await pick(); noteTranscription(Date.now() - started); return done; }
+    catch (error) { if (/timed out/.test(error.message)) noteTranscription(Infinity); throw error; }
+  }
+  return pick();
+  async function pick() { return run(source, target, { hint, model, language, python, signal, timeout }); }
+}
+
+async function run(source, target, { hint, model, language, python, signal, timeout }) {
   const oneShot = () => command(python, [script, "words", source, target, hint], { signal, timeout, env: { ...process.env, WHISPER_MODEL: model, WHISPER_LANGUAGE: language ?? "" } }).done;
   if ((process.env.WHISPER_SERVER ?? "on").toLowerCase() === "off") return oneShot();
   if (signal?.aborted) throw new Error("Cancelled");

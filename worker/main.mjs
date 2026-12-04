@@ -512,6 +512,7 @@ async function clipJob(job) {
       store.ready(job.id, result.sha, Math.min(90, Math.max(15, Math.round(result.end - result.start))));
       made = true;
       console.log("Clip ready", job.id, "from", job.streamer.url, "(" + reasonLabel[job.reason] + ", " + Math.round(result.end - result.start) + "s)");
+      if (result.noSubtitles) problem("Clip " + job.id + " was made without subtitles: " + result.noSubtitles + " (the PC was busy); the moment was kept rather than lost.");
       // Where the time went: waiting in the queue, then each step (seconds).
       const steps = Object.entries(result.timings ?? {}).map(([k, v]) => k + " " + v + "s").join(", ");
       console.log("  timings: waited " + Math.round((startedAt - (job.queuedAt ?? startedAt)) / 1000) + "s, " + steps + ", total " + Math.round((Date.now() - startedAt) / 1000) + "s");

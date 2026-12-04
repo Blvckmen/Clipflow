@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hintText, oneAtATime } from "../whisper.mjs";
+import { BUSY_MS, SLOW_MS, clipModel, hintText, noteTranscription, oneAtATime, resetBusy } from "../whisper.mjs";
 
 test("oneAtATime: requests go one by one in order, and one cancelled while waiting doesn't hold up the rest", async () => {
   const take = oneAtATime(), log = [];
@@ -33,4 +33,20 @@ test("hintText replaces a half emoji that is already on its own", () => {
   assert.equal(hintText("GTA 6 \ud83d"), "GTA 6 �");
   assert.equal(hintText(null), "");
   assert.equal(hintText("Speed. 🌴 GTA 6 🔴"), "Speed. 🌴 GTA 6 🔴");
+});
+
+test("a busy PC: after a slow or timed-out transcription, clips use the faster model for 30 minutes", () => {
+  resetBusy();
+  const t = 1_000_000;
+  assert.equal(clipModel(t, "small"), "small", "not busy");
+  noteTranscription(SLOW_MS - 1, t);
+  assert.equal(clipModel(t, "small"), "small", "just under the slow mark");
+  noteTranscription(SLOW_MS + 1, t);
+  assert.equal(clipModel(t + 1, "small"), "base");
+  assert.equal(clipModel(t + 1, "tiny"), "tiny", "never a slower model than the setting");
+  assert.equal(clipModel(t + 1, "base.en"), "base.en");
+  assert.equal(clipModel(t + BUSY_MS, "small"), "small", "calm again after 30 minutes");
+  noteTranscription(Infinity, t + BUSY_MS);
+  assert.equal(clipModel(t + BUSY_MS + 60_000, "medium"), "base", "a timeout counts as slow");
+  resetBusy();
 });
