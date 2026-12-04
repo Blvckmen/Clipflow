@@ -21,6 +21,6 @@ h1{font-size:22px;margin:0 0 6px}p{margin:0 0 20px;color:var(--muted);font-size:
 .way:hover,.way:focus-visible{border-color:var(--accent);outline:none}.twitch{background:#9146ff;border-color:#9146ff;color:#fff}
 .problem{color:#ff8a80;margin-bottom:12px}small{display:block;margin-top:18px;color:var(--muted);font-size:12px}
 </style></head><body><main><h1>Sign in to ClipFlow</h1><p>Use the account you signed up with. You can link the other one later in Settings → Account &amp; data.</p>
-${problem?`<p class="problem" role="alert">${esc(problem)}</p>`:""}${buttons}<small>ClipFlow only reads your name and email.</small></main></body></html>`;
+${problem?`<p class="problem" role="alert">${esc(problem)}</p>`:""}${buttons}<small>ClipFlow only reads your name and email. By signing in you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</small></main></body></html>`;
  return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
 }

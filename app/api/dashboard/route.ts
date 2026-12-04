@@ -377,6 +377,11 @@ export async function POST(request:Request){
    statements.push(db.prepare("DELETE FROM clip_translations WHERE owner=? AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)));
    // And the editor's saved versions of their edits.
    statements.push(db.prepare("DELETE FROM clip_versions WHERE owner=? AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)));
+   // And the team's reactions and reaction takes on them (team review; the takes' files first).
+   const {results:takes}=await db.prepare("SELECT file_key FROM reaction_takes WHERE workspace=? AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)).all<{file_key:string}>();
+   for(let i=0;i<takes.length;i+=500)await bucket()?.delete(takes.slice(i,i+500).map(t=>t.file_key));
+   statements.push(db.prepare("DELETE FROM reaction_takes WHERE workspace=? AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)),
+    db.prepare("DELETE FROM clip_reactions WHERE workspace=? AND clip_id IN (SELECT value FROM json_each(?))").bind(owner,JSON.stringify(ids)));
   };
   if(payload.action==="deleteClip"){
    const clip=await db.prepare("SELECT c.id,c.file_key,c.source_key,c.thumb_rev,s.name FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner WHERE c.id=? AND c.owner=?").bind(payload.id,owner).first<{id:string;file_key:string|null;source_key:string|null;thumb_rev:number|null;name:string|null}>();

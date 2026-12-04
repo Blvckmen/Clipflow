@@ -46,7 +46,7 @@ export function Landing({ signIn, error, onTry }: { signIn: string; error?: stri
         </ol>
       </section>
     </main>
-    <footer className="lp-footer"><span>Clipflow · Greatness in motion</span><a href={signIn} target="_top">Sign in</a></footer>
+    <footer className="lp-footer"><span>Clipflow · Greatness in motion</span><span className="lp-legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href={signIn} target="_top">Sign in</a></span></footer>
   </div>;
 }
 

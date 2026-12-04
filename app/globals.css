@@ -1291,3 +1291,18 @@ button.account-streamers{max-width:none;justify-self:start}
 .take-choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;border:1px solid #2c3642;border-radius:7px;padding:8px 10px;cursor:pointer}
 .take-choice:has(input:checked){border-color:#4b6638;background:#1c2519}
 @media(max-width:540px){.team-body{padding:18px 12px 40px}.team-grid{grid-template-columns:1fr}.take-clip{height:46vh}.take-self{width:34vw}}
+
+/* Public legal pages (app/legal.tsx: /privacy, /terms) */
+.legal{min-height:100vh}
+.legal-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid var(--border)}
+.legal-top .lp-wordmark{color:var(--text);font-weight:700;font-size:20px}
+.legal-top nav{display:flex;gap:16px;font-size:14px}.legal-top nav a{color:var(--muted)}.legal-top nav a:hover{color:var(--text)}
+.legal-body{max-width:760px;margin:0 auto;padding:36px 24px 64px;margin-left:auto}
+.legal-body h1{margin-bottom:6px}
+.legal-body h2{margin:30px 0 10px;font-size:19px}
+.legal-body p,.legal-body li{color:#c3cbd5;font-size:15px;line-height:1.7}
+.legal-body ul{padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.legal-body a{color:var(--lime);text-decoration:underline}
+.legal-updated{font-size:13px!important;color:var(--muted)!important;margin-bottom:22px}
+.legal-contact{margin-top:36px;border-top:1px solid var(--border);padding-top:18px}
+.lp-legal{display:inline-flex;gap:16px}
