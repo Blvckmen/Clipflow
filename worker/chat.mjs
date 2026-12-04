@@ -1,5 +1,7 @@
-// Read-only chat activity for highlight detection. Only Twitch is supported: its chat allows anonymous
-// read-only connections. Kick, YouTube and TikTok need registered API apps, so they fall back to audio alone.
+// Read-only chat activity for highlight detection. Twitch chat allows anonymous read-only connections. TikTok LIVE
+// works through Euler Stream when worker/.env has EULER_API_KEY (tiktok-live.mjs). Kick and YouTube need registered API
+// apps, so they fall back to audio alone.
+import { TikTokLive, tiktokLogin } from "./tiktok-live.mjs";
 const KEEP_MS = 10 * 60_000;
 
 export function twitchLogin(url) {
@@ -52,15 +54,21 @@ export function streamEvent(line) {
   if (id === "sub" || id === "resub" || id === "giftpaidupgrade" || id === "primepaidupgrade") return { kind: "sub", amount: 1, by };
   return null;
 }
-// How an event reads in logs and for the AI writer: "10 gifted subs from Kai", "5,000 bits from Kai", "a raid of 80".
+// How an event reads in logs and for the AI writer: "10 gifted subs from Kai", "5,000 bits from Kai", "a raid of 80",
+// "1,500 coins of TikTok gifts from Kai", "a TikTok battle ending".
 export function eventText(e) {
   const n = e.amount.toLocaleString("en-US"), from = e.by ? " from " + e.by : "";
+  if (e.kind === "coins") return n + " coins of TikTok gifts" + (e.gift && e.amount < 100_000 ? " (" + e.gift + ")" : "") + from;
+  if (e.kind === "battle") return e.amount > 1 ? n + " TikTok battles ending" : "a TikTok battle ending";
   return e.kind === "gift" ? (e.amount === 1 ? "a gifted sub" : n + " gifted subs") + from : e.kind === "bits" ? n + " bits" + from : e.kind === "raid" ? "a raid of " + n + " viewers" + from : "a new sub" + from;
 }
 
+// Twitch chat, or TikTok LIVE chat, gifts and battles when EULER_API_KEY is set (tiktok-live.mjs); null otherwise.
 export function openChat(url) {
   const login = twitchLogin(url);
-  return login ? new TwitchChat(login) : null;
+  if (login) return new TwitchChat(login);
+  const tiktok = tiktokLogin(url), key = process.env.EULER_API_KEY?.trim();
+  return tiktok && key ? new TikTokLive(tiktok, key) : null;
 }
 
 export class TwitchChat {

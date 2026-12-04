@@ -9,11 +9,13 @@ export const MERGE_MS = 20_000;
 // Which trigger names a merged clip: "!clip", then a gift, sub or raid, then a viewer's live Twitch clip, then a chat spike.
 const NAMES = { command: 3, event: 2, crowd: 1 };
 
-// ---- Gifts, bits and raids (Twitch chat's stream events, chat.mjs streamEvent) ----
+// ---- Gifts, bits and raids (Twitch chat's stream events, chat.mjs streamEvent), TikTok gifts and battles ----
 // What's big enough to clip on its own: subs gifted, bits cheered and raiders, added up over EVENT_SUM_MS (a gift
 // train or a run of cheers is one moment). Single subs never are. The moment is EVENT_REACTION_MS after the event, so
 // the clip holds the alert and the streamer's reaction rather than the seconds before.
-export const EVENT_MIN = { gift: 5, bits: 1000, raid: 20 }, EVENT_SUM_MS = 30_000, EVENT_REACTION_MS = 8_000;
+// TikTok (tiktok-live.mjs): coins viewers spent on gifts (1,000 coins is about what 1,000 bits cost), and every
+// battle's end, where the result and the streamer's reaction are.
+export const EVENT_MIN = { gift: 5, bits: 1000, raid: 20, coins: 1000, battle: 1 }, EVENT_SUM_MS = 30_000, EVENT_REACTION_MS = 8_000;
 /**
  * The biggest gift, bits or raid moment among `events` ({ t, kind, amount, by }) after `sinceMs` that reaches `min`,
  * as { atMs, lastMs, kind, amount, by } (by: who gave the most of it), or null. lastMs: the newest event counted, to

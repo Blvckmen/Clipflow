@@ -21,7 +21,7 @@ const clipSchema=z.object({id:z.string().uuid(),streamerId:z.string().uuid(),cre
   face:box.nullish(),
   // A phone stream's upright picture inside the black bars (fractions of the frame), for phone mode.
   content:box.nullish()}).optional()});
-const reasonText={command:" when someone typed !clip in chat",chat:" after a chat spike",audio:" at its loudest moment",interval:" from the scheduled interval",marker:" at a moment you marked live",best:" from one of the best moments of a recording",manual:" from a recording, at the moment you picked",viewer:" from a clip a viewer made on Twitch",crowd:" when viewers clipped it live on Twitch",event:" after a big gift, bits or raid on Twitch",autocut:" as an AutoCut montage of your clips"};
+const reasonText={command:" when someone typed !clip in chat",chat:" after a chat spike",audio:" at its loudest moment",interval:" from the scheduled interval",marker:" at a moment you marked live",best:" from one of the best moments of a recording",manual:" from a recording, at the moment you picked",viewer:" from a clip a viewer made on Twitch",crowd:" when viewers clipped it live on Twitch",event:" after a big gift, bits, raid or battle",autocut:" as an AutoCut montage of your clips"};
 export async function POST(request:Request){
  try{
   const db=database(),owner=await workerOwner(request,db);

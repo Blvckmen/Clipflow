@@ -61,7 +61,7 @@ const bufferSeconds = seconds(env.BUFFER_SECONDS, 240) / 1000;
 const liveCheckMs = seconds(env.LIVE_CHECK_SECONDS, 120), probeConcurrency = 3, probesPerCycle = 15;
 const postRollMs = 20_000;
 // Why a clip was cut; the code is sent to the dashboard with the clip.
-const reasonLabel = { command: "!clip in chat", event: "gift, sub or raid", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", interval: "scheduled interval", marker: "marked by you", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip", autocut: "AutoCut montage" };
+const reasonLabel = { command: "!clip in chat", event: "gift, sub, raid or battle", chat: "chat spike", crowd: "viewers clipping it live", audio: "loudest moment", interval: "scheduled interval", marker: "marked by you", best: "best moment of a recording", manual: "picked in a recording", viewer: "a viewer's Twitch clip", autocut: "AutoCut montage" };
 const momentSettings=(settings,id)=>settings?.streamers?.find(s=>s.id===id)??{};
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 function momentThreshold(settings,id){
@@ -591,7 +591,8 @@ async function checkSessions() {
     // gap between chat-spike clips. Commands older than 2 minutes are dropped, e.g. ones typed while at the limit.
     const command = session.chat ? commandTrigger(session.chat.commands, { sinceMs: Math.max(session.commandSeen, now - 120_000), who: settings.clipCommand }) : null;
     if (command && session.mode === "record") { session.commandSeen = command.atMs; session.recording.marks.push(command.atMs); console.log("!clip from", command.by, "on", name + ": marked for when the stream ends"); }
-    // A big gift, bits or raid (Twitch, triggers.mjs eventTrigger): clipped like "!clip", with the streamer's reaction.
+    // A big gift, bits or raid (Twitch), or TikTok gifts or a battle ending (tiktok-live.mjs; triggers.mjs eventTrigger):
+    // clipped like "!clip", with the streamer's reaction.
     const gift = session.chat ? eventTrigger(session.chat.events, { sinceMs: Math.max(session.eventSeen, now - 120_000) }) : null;
     if (gift && session.mode === "record") { session.eventSeen = gift.lastMs; session.recording.marks.push(gift.atMs); console.log("Stream event on", name + ":", eventText(gift) + ": marked for when the stream ends"); }
     // Record-only streams are clipped when they end, from the whole recording.

@@ -163,6 +163,7 @@ troubleshooting only.
 | `PYTHON` | `python` | Python executable |
 | `TWITCH_CLIENT_ID` | none | Optional: your own Twitch app's Client ID for viewers' Twitch clips; without one the site's app is used (see below) |
 | `TWITCH_CLIENT_SECRET` | none | That app's Client Secret. Keep it in `.env` on this PC; it never goes to the dashboard |
+| `EULER_API_KEY` | none | Optional: an [Euler Stream](https://www.eulerstream.com) API key (free plan) for TikTok LIVE chat, gifts and battles: big gifts (1,000+ coins in 30s) and battle endings are clipped, and chat spikes and `!clip` work on TikTok. Unofficial: TikTok has no API for this, the TikTok username is sent to Euler Stream, and it can stop working whenever TikTok changes. Without it TikTok is clipped on audio alone |
 | `IMPORT_MINUTES` | `30` | How often viewers' Twitch clips are looked for |
 | `YTDLP` | `yt-dlp`, then `python -m yt_dlp` | yt-dlp, for imported videos (needed for YouTube; see below) |
 
