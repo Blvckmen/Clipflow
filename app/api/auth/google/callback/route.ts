@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { currentUser, googleApp } from "../../../../auth";
 import { database } from "../../../../../db/raw";
-import { SESSION_COOKIE, SESSION_DAYS, STATE_COOKIE, cookie, googleAccount, googleUrls, isToken, ownerFor, randomToken, readCookie, safeReturn, sha256, signupsOpen } from "../../../../../lib/app-auth.mjs";
+import { SESSION_COOKIE, SESSION_DAYS, STATE_COOKIE, cookie, googleAccount, googleUrls, inviteCodeIn, isToken, ownerFor, randomToken, readCookie, safeReturn, sha256, signupsOpen } from "../../../../../lib/app-auth.mjs";
 export const dynamic="force-dynamic";
 // Sign in with Google, step 2: checks the state against this browser's cookie, trades the code for a token (with the
 // site's Google secret), asks Google who it is, finds or links its workspace (lib/app-auth.mjs ownerFor) and starts a
@@ -36,7 +36,9 @@ export async function GET(request:Request){
  const linked=await db.prepare("SELECT owner FROM auth_identities WHERE provider='google' AND provider_id=?").bind(user.id).first<{owner:string}>();
  // Already signed in another way (Access, or Twitch): this links Google to that workspace.
  const current=linked?null:(await currentUser())?.userId??null;
- const pick=ownerFor({linked:linked?.owner??null,current,provider:"google",providerId:user.id,open:signupsOpen((env as {CLIPFLOW_SIGNUPS?:string}).CLIPFLOW_SIGNUPS)});
+ // On the way to accept a team invite: a live invite lets a new account in as a clipper (lib/app-auth.mjs ownerFor).
+ const invite=inviteCodeIn(back),invited=!!invite&&!!await db.prepare("SELECT 1 FROM team_invites WHERE code_hash=? AND expires_at>?").bind(await sha256(invite),now).first();
+ const pick=ownerFor({linked:linked?.owner??null,current,provider:"google",providerId:user.id,open:signupsOpen((env as {CLIPFLOW_SIGNUPS?:string}).CLIPFLOW_SIGNUPS),invited});
  if("refused" in pick)return fail(pick.refused);
  const session=randomToken(),expires=new Date(Date.now()+SESSION_DAYS*86_400_000).toISOString();
  const statements=[

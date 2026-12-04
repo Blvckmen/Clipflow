@@ -2,9 +2,10 @@
 // Step 3, Extras: jump cuts, punch-in zooms, chat on the clip, background music and the progress bar.
 import { DEFAULT_CHAT } from "../../../worker/edit.mjs";
 import type { Bundle, ClipTimeline, Edit, Pace, Tools, Word } from "../types";
+import { ReactionPanel } from "./Reaction";
 
 type Timeline = ClipTimeline;
-export function Extras({ bundle, edit, tools, words, tl }: { bundle: Bundle; edit: Edit; tools: Tools; words: Word[]; tl: Timeline | null }) {
+export function Extras({ bundle, edit, tools, words, tl, seek }: { bundle: Bundle; edit: Edit; tools: Tools; words: Word[]; tl: Timeline | null; seek?: (t: number) => void }) {
   const { change, set } = tools, pace = { cuts: "off", zooms: false, ...edit.pace } as Pace, messages = bundle.signals?.messages ?? null;
   const len = edit.trim.end - edit.trim.start, finished = tl?.length ?? len, cutTotal = Math.round((len - finished) * 10) / 10, music = edit.audio?.music ?? "keep";
   return <>
@@ -18,5 +19,6 @@ export function Extras({ bundle, edit, tools, words, tl }: { bundle: Bundle; edi
       <div className="segmented">{([["keep", "As recorded"], ["lower", "Music down"], ["voice", "Voice only"]] as const).map(([mode, label]) => <button key={mode} type="button" className={music === mode ? "active" : ""} onClick={() => change("audio-music", x => ({ ...x, audio: { ...x.audio, music: mode } }))}>{label}</button>)}</div></label>
     <label className="switch-row"><input type="checkbox" checked={edit.progress.on} onChange={e => set("progress", { on: e.target.checked })} />Progress bar</label>
     {edit.progress.on && <label className="color inline">Bar colour<input type="color" value={edit.progress.color} onChange={e => set("progress", { color: e.target.value })} /></label>}
+    <ReactionPanel clipId={bundle.id} rev={bundle.rev} edit={edit} change={change} seek={seek} />
   </>;
 }

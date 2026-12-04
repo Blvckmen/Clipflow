@@ -56,6 +56,9 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
  // Its editable copy was removed after SOURCE_KEEP_DAYS (lib/sources.ts): nothing left to re-render from.
  if(source.pruned&&!clip.source_key)return Response.json({error:"This clip's editable copy was removed to save storage, so it can't be re-edited. The finished clip is unchanged."},{status:409});
  let edit;try{edit=normalizeEdit(body.edit,{duration:source.duration});}catch(error){return Response.json({error:(error as Error).message+"."},{status:400});}
+ // A reaction take must be this workspace's (team review, app/api/team/takes); a copy of a clip keeps its original's.
+ const reaction=(edit as {reaction?:{take:string}}).reaction;
+ if(reaction&&!await db.prepare("SELECT 1 FROM reaction_takes WHERE id=? AND workspace=?").bind(reaction.take,owner).first())return Response.json({error:"That reaction take is gone. Pick another one, or take the reaction off."},{status:400});
  // Two tabs editing one clip: the later save must have seen the earlier one.
  if(body.rev!==clip.edit_rev)return Response.json({error:"This clip was edited somewhere else. Reopen it to see the latest version."},{status:409});
  const iso=new Date().toISOString(),style=JSON.stringify(styleOf(edit)),text=JSON.stringify(edit),rev=clip.edit_rev+1;

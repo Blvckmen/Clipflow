@@ -265,6 +265,18 @@ export const clipVersions=sqliteTable("clip_versions",{
 export const textStyles=sqliteTable("text_styles",{
  id:text("id").primaryKey(),owner:text("owner").notNull(),name:text("name").notNull(),style:text("style").notNull(),createdAt:text("created_at").notNull(),
 },t=>[uniqueIndex("text_styles_owner_name").on(t.owner,t.name)]);
+// Team review (lib/team.mjs). A member is a signed-in person (their own sign-in id) let into a workspace as a clipper by
+// its invite link; only the owner approves and posts. One invite link per workspace (only its hash kept).
+export const teamMembers=sqliteTable("team_members",{workspace:text("workspace").notNull(),member:text("member").notNull(),name:text("name"),role:text("role").notNull().default("clipper"),addedAt:text("added_at").notNull()},t=>[primaryKey({columns:[t.workspace,t.member]}),index("team_members_member").on(t.member)]);
+export const teamInvites=sqliteTable("team_invites",{workspace:text("workspace").primaryKey(),codeHash:text("code_hash").notNull(),createdAt:text("created_at").notNull(),expiresAt:text("expires_at").notNull()},t=>[uniqueIndex("team_invites_code").on(t.codeHash)]);
+// One reaction per person per clip (fire | ok | skip | trim), with an optional note pinned to a moment (at_sec, in the
+// finished clip). The owner's own reactions are kept the same way.
+export const clipReactions=sqliteTable("clip_reactions",{clipId:text("clip_id").notNull(),member:text("member").notNull(),workspace:text("workspace").notNull(),name:text("name"),kind:text("kind").notNull(),note:text("note"),atSec:real("at_sec"),updatedAt:text("updated_at").notNull()},t=>[primaryKey({columns:[t.clipId,t.member]}),index("clip_reactions_workspace").on(t.workspace,t.updatedAt)]);
+// A clipper's recorded reaction to a clip (camera and voice, or voice only) in R2 at takes/<workspace>/<id>; the owner
+// can lay it over the clip in the editor (edit.reaction, worker/reaction-edit.mjs).
+export const reactionTakes=sqliteTable("reaction_takes",{id:text("id").primaryKey(),workspace:text("workspace").notNull(),clipId:text("clip_id").notNull(),member:text("member").notNull(),name:text("name"),fileKey:text("file_key").notNull(),size:integer("size").notNull(),duration:real("duration").notNull(),hasVideo:integer("has_video",{mode:"boolean"}).notNull(),createdAt:text("created_at").notNull()},t=>[index("reaction_takes_clip").on(t.workspace,t.clipId)]);
+// The owner's team rules: approve a clip waiting for review once approve_at clippers 🔥 it, reject once reject_at 👎 it.
+export const teamRules=sqliteTable("team_rules",{workspace:text("workspace").primaryKey(),approveAt:integer("approve_at"),rejectAt:integer("reject_at"),updatedAt:text("updated_at").notNull()});
 
 // Highlight videos (lib/highlights.ts): the clips picked (JSON [{id,start,end}], in order), made into one 16:9 video
 // by the worker and uploaded in parts like a recording's preview. state: queued -> ready (file_key) | failed (error).

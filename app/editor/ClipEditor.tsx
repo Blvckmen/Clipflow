@@ -166,7 +166,7 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
         <div className="editor-controls">
           {step === "cut" && <CutFrame bundle={bundle} edit={edit} tools={tools} video={video} time={time} setTrim={setTrim} backgrounds={backgrounds} bgClips={bgClips} outputQuality={outputQuality} />}
           {step === "text" && <Text bundle={bundle} edit={edit} tools={tools} words={words} time={time} seek={seek} tl={tl} panel={panel} setPanel={setPanel} video={video} />}
-          {step === "extras" && <Extras bundle={bundle} edit={edit} tools={tools} words={words} tl={tl} />}
+          {step === "extras" && <Extras bundle={bundle} edit={edit} tools={tools} words={words} tl={tl} seek={seek} />}
           {step === "review" && <Review bundle={bundle} dirty={dirty} onRestore={restore} saveStyle={saveStyle} setSaveStyle={setSaveStyle} onCopy={onCopied ? () => void makeCopy() : undefined} copying={copying} />}
         </div>
       </section>

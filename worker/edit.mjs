@@ -9,6 +9,8 @@
 // A *style* is the reusable part of an edit (everything except trim, hook text and words; it includes how long the
 // hook stays up). Hook seconds at or past the clip's length keep the hook up for the whole clip. Each streamer can have
 // its own style, so every new clip from that streamer comes out with that streamer's look.
+// reaction (optional, not part of a style): a clipper's reaction take laid over the clip (worker/reaction-edit.mjs).
+import { normalizeReaction } from "./reaction-edit.mjs";
 
 export const W = 720, H = 1280;
 // Clip shapes: the output size of each. All are about the same number of pixels (so renders take about as long and
@@ -267,6 +269,8 @@ export function normalizeEdit(input, { duration }) {
   }
   if (e.words !== undefined) out.words = normalizeWords(e.words, total);
   if (e.speakers !== undefined) out.speakers = normalizeSpeakers(e.speakers, total);
+  // A clipper's reaction take laid over the clip (worker/reaction-edit.mjs); its messages come back as EditError.
+  if (e.reaction != null) { try { out.reaction = normalizeReaction(e.reaction); } catch (error) { fail(error.message); } }
   return out;
 }
 

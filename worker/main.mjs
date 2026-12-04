@@ -17,6 +17,7 @@ import { normalizeEdit } from "./edit.mjs";
 import { makeHighlightVideo } from "./highlights-video.mjs";
 import { makeMontage, ownerStreamer } from "./autocut.mjs";
 import { renderClip, videoInfo } from "./render.mjs";
+import { applyReaction } from "./reaction.mjs";
 import { backgroundStart, chooseBackground, localBackground } from "./backgrounds.mjs";
 import { Recorder } from "./recorder.mjs";
 import { chatSample, LANGUAGE_NAMES, pickerEnabled, rateMoments, rateSegments, sentencesOf, spreadWords, setWriterEnabled, translateClip, writeClipText, writerEnabled } from "./writer.mjs";
@@ -1218,6 +1219,21 @@ async function rerender(job) {
     const edit = normalizeEdit(job.edit, { duration: info.duration || job.source?.duration || 600 });
     const out = join(scratch, "render-" + job.rev + ".mp4");
     const result = await renderClip(source, { edit, words: job.edit.words ?? job.words ?? [], width: info.width, height: info.height, background: await backgroundFor(edit, job.id), energy: job.signals?.energy ?? null, messages: job.signals?.messages ?? [], quality: qualityOf(config, job.streamerId) }, out, controller.signal);
+    // A clipper's reaction take laid over it (team review, edit.reaction). A take that's gone or won't mix leaves the
+    // clip as rendered, with a note, rather than failing the render.
+    if (edit.reaction) {
+      try {
+        const response = await api("/api/worker/takes/" + edit.reaction.take, { timeout: 180_000 });
+        if (!response.ok) throw new Error(response.status === 404 ? "the take was deleted" : "download HTTP " + response.status);
+        const take = join(scratch, "take-" + job.rev);
+        await writeFile(take, Buffer.from(await response.arrayBuffer()));
+        const mixed = await applyReaction(out, take, edit.reaction, { length: result.duration + 1 }, controller.signal);
+        if (mixed) Object.assign(result, mixed);
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        problem("Reaction left off clip " + job.id + ": " + error.message);
+      }
+    }
     // The clip's length after jump cuts, which can be shorter than its trim.
     const upload = await api("/api/worker/clips/" + job.id + "/render", { method: "PUT", body: await readFile(out), headers: { "content-type": "video/mp4", "x-edit-rev": String(job.rev), "x-clip-sha256": result.sha, "x-clip-duration": String(result.duration) }, timeout: 180_000 });
     // 409: the clip was edited again meanwhile; the newer revision arrives with the next config poll.

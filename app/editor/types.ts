@@ -13,7 +13,9 @@ export type Hook = { on?: boolean; text: string; seconds: number; color: string;
 export type ChatLook = { on: boolean; y: number };
 export type Pace = { cuts: "off" | "gentle" | "tight"; zooms: boolean };
 export type Speaker = { at: number; name: string };
-export type Edit = { v: number; trim: { start: number; end: number }; frame: Frame; look: { brightness: number; contrast: number; saturation: number }; captions: Captions; hook: Hook; progress: { on: boolean; color: string }; pace?: Pace; chat?: ChatLook; audio?: { music: "keep" | "lower" | "voice" }; words?: Word[]; speakers?: Speaker[] };
+// A clipper's reaction take laid over the clip (worker/reaction-edit.mjs normalizeReaction).
+export type ReactionLook = { take: string; layout: "corner" | "split" | "voice"; corner: "tl" | "tr" | "bl" | "br"; shape: "circle" | "box"; size: number; volume: number; clipVolume: number; offset: number; mirror: boolean };
+export type Edit = { v: number; trim: { start: number; end: number }; frame: Frame; look: { brightness: number; contrast: number; saturation: number }; captions: Captions; hook: Hook; progress: { on: boolean; color: string }; pace?: Pace; chat?: ChatLook; audio?: { music: "keep" | "lower" | "voice" }; words?: Word[]; speakers?: Speaker[]; reaction?: ReactionLook };
 // [seconds into the source, name, text, colour]: the Twitch chat sent during the clip's source.
 export type ChatMessage = [number, string, string, string | null];
 export type Bundle = { id: string; streamerId: string; streamer: string | null; edit: Edit; rev: number; words: Word[]; signals: { energy: number[]; chat: number[]; messages?: ChatMessage[] } | null; source: { width: number; height: number; duration: number; face?: CamBox | null; content?: CamBox | null }; legacy: boolean; sourceStored: boolean; pruned?: string | null; render: { state: string | null; error: string | null; at: string | null }; review?: string; createdAt: string; caption: { text: string | null; source: string | null; error: string | null; ai: boolean } };

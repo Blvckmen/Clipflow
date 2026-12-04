@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 // Settings in short categories (after the ClipFlow 2.0 Phase 14 design): a menu on the left, the chosen category on
 // the right, and who each one applies to. The workspace settings still save together with the bar at the bottom, so
 // switching category never loses a change.
-export type SettingsTab = "clips" | "moments" | "posting" | "recordings" | "pc" | "plan" | "account" | "device";
+export type SettingsTab = "clips" | "moments" | "posting" | "recordings" | "pc" | "team" | "plan" | "account" | "device";
 export const SETTINGS_TABS: { id: SettingsTab; title: string; desc: string; scope: string }[] = [
   { id: "clips", title: "Clips", desc: "Length, layout and text", scope: "Workspace · every channel, unless a channel sets its own" },
   { id: "moments", title: "Finding moments", desc: "What makes a clip", scope: "Workspace · every channel, unless a channel sets its own" },
   { id: "posting", title: "Posting", desc: "Review and post text", scope: "Workspace · every account, unless an account sets its own" },
   { id: "recordings", title: "Recordings", desc: "Streams and highlights", scope: "Workspace" },
   { id: "pc", title: "This PC", desc: "The PC that clips", scope: "The worker PC connected to this workspace" },
+  { id: "team", title: "Team", desc: "Clippers and reactions", scope: "Workspace · the clippers you invite" },
   { id: "plan", title: "Plan", desc: "Billing and usage", scope: "Workspace" },
   { id: "account", title: "Account & data", desc: "Sign-in, export, delete", scope: "You and this workspace" },
   { id: "device", title: "This device", desc: "How the app looks here", scope: "Only this browser on this device" },
