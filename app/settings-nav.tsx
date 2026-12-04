@@ -1,4 +1,5 @@
 "use client";
+import { SHOWN } from "../lib/shown-features.mjs";
 
 // Settings in short categories (after the ClipFlow 2.0 Phase 14 design): a menu on the left, the chosen category on
 // the right, and who each one applies to. The workspace settings still save together with the bar at the bottom, so
@@ -20,7 +21,7 @@ export const SETTINGS_TABS: { id: SettingsTab; title: string; desc: string; scop
 // that choice is carried over once. Storage can be missing (private windows, blocked site data): then it's newest first.
 export type ClipOrder = "new" | "best" | "team";
 const ORDER_KEY = "clipflow.clipOrder", OLD_KEY = "clipflow.device.v1";
-const asOrder = (v: unknown): ClipOrder => v === "best" || v === "team" ? v : "new";
+const asOrder = (v: unknown): ClipOrder => v === "best" || (v === "team" && SHOWN.team) ? v : "new";
 export function readClipOrder(): ClipOrder {
   try {
     const saved = window.localStorage.getItem(ORDER_KEY);

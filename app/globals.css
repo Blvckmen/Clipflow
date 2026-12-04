@@ -1310,3 +1310,10 @@ button.account-streamers{max-width:none;justify-self:start}
 .schedule-days button{flex:1;background:none;border:0;padding:7px 0;font-size:12px;color:#a8b3c0;cursor:pointer}
 .schedule-days button.active{background:#202a1d;color:var(--lime)}
 .schedule-note{color:var(--muted)}
+/* Montages, folded under the clip library (app/workspace.tsx): a summary that opens like Account health, and the AutoCut and highlight panels inside without their own frames. */
+.montages-panel>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.montages-panel>summary::-webkit-details-marker{display:none}
+.montages-panel>summary:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.montages-panel>summary>span{width:9px;height:9px;flex:0 0 auto;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+.montages-panel[open]>summary>span{transform:rotate(225deg)}
+.montages-body>.panel{border:0;border-top:1px solid var(--border);border-radius:0;background:none;box-shadow:none;margin:0}

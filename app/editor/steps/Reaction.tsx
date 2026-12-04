@@ -7,6 +7,7 @@ import { Mic, Video } from "lucide-react";
 import { REACTION_DEFAULT, REACTION_SIZE } from "../../../worker/reaction-edit.mjs";
 import { REACTIONS, clock } from "../../../lib/team.mjs";
 import { RecordTake } from "../../team/record-take";
+import { SHOWN } from "../../../lib/shown-features.mjs";
 import type { Change, Edit, ReactionLook as Reaction } from "../types";
 
 type Take = { id: string; name: string; duration: number; hasVideo: boolean; createdAt: string };
@@ -32,11 +33,11 @@ export function ReactionPanel({ clipId, rev, edit, change, seek }: { clipId: str
   const counts = (Object.keys(REACTIONS) as (keyof typeof REACTIONS)[]).map(k => [k, notes.filter(n => n.kind === k).length] as const).filter(([, n]) => n > 0);
 
   return <>
-    <div className="wide reaction-panel">
+    {(SHOWN.team || notes.length > 0) && <div className="wide reaction-panel">
       <strong>Team reactions</strong>
       {counts.length ? <p className="reaction-counts">{counts.map(([k, n]) => <span key={k} title={REACTIONS[k].label}>{REACTIONS[k].emoji} {n}</span>)}</p> : <small>No reactions yet. Invite clippers in Settings → Team.</small>}
       {notes.filter(n => n.note || n.at != null).map((n, i) => <p key={i} className="reaction-note"><b>{n.name}</b> {REACTIONS[n.kind]?.emoji} {n.at != null && <button type="button" className="text-button inline" onClick={() => seek?.(edit.trim.start + n.at!)} title="Jump there (in the clip as it was when they watched)">{clock(n.at)}</button>} {n.note}</p>)}
-    </div>
+    </div>}
     <div className="wide reaction-panel">
       <strong>Reaction on the clip</strong>
       <small>A take laid over the clip: someone&apos;s camera in a corner or under the clip, or just their voice. The preview plays it in place, with its sound.</small>
