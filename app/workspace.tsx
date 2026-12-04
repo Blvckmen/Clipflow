@@ -18,7 +18,7 @@ import { captureModes, defaults, destinations, framings, outputQualityLabels, ty
 import { BeingMade, clipsOf } from "./being-made";
 import { PlanPanel, type Plan } from "./plan-panel";
 import { AccountData } from "./account-data";
-import { DeviceSettings, SettingsNav, scopeOf, useDevicePrefs, type SettingsTab } from "./settings-nav";
+import { SettingsNav, scopeOf, readClipOrder, saveClipOrder, type ClipOrder, type SettingsTab } from "./settings-nav";
 import { StreamerFilter } from "./streamer-filter";
 import { RejectReasonBar, RejectSummary } from "./reject-reason";
 import { viralityLabel } from "../lib/virality.mjs";
@@ -235,8 +235,8 @@ export default function Dashboard(){
   });
   return()=>cancelAnimationFrame(frame);
  },[dialog]);
- // Settings in categories (app/settings-nav.tsx), and this browser's own preferences (Settings → This device).
- const [settingsTab,setSettingsTab]=useState<SettingsTab>("clips"),device=useDevicePrefs();
+ // Settings in categories (app/settings-nav.tsx).
+ const [settingsTab,setSettingsTab]=useState<SettingsTab>("clips");
  // Recordings → "Clip this and edit": the request asked for (the moment requests that existed before it are skipped),
  // until its clip is made and listed with its edit; then the editor opens on it.
  const [editWait,setEditWait]=useState<{recordingId:string;start:number;before:string[]}|null>(null);
@@ -324,9 +324,11 @@ export default function Dashboard(){
  // there once approved, or automatically). null: not headed there.
  const linkedTo=new Map(streamers.map(s=>[s.id,s.accounts]));
  // Library order: newest first (as loaded), or best first by virality score (lib/virality.mjs), newest first on ties.
- const [clipSort,setClipSort]=useState<"new"|"best"|"team">("new");
+ // The order picked last time is kept in this browser (readClipOrder), so the library opens the same way.
+ const [clipSort,setClipSortState]=useState<ClipOrder>("new");
  // eslint-disable-next-line react-hooks/set-state-in-effect
- useEffect(()=>{setClipSort(device.prefs.clipOrder);},[device.prefs.clipOrder]);
+ useEffect(()=>{setClipSortState(readClipOrder());},[]);
+ const setClipSort=(order:ClipOrder)=>{setClipSortState(order);saveClipOrder(order);};
  // The team's reactions on each clip (Settings → Team), for the cards' badges and the "Team favourites" order.
  const teamSum=useTeamSummary(view==="Clip library",data);
  const accountStatus=(c:Clip,id:string):TargetState|null=>c.targets?.[id]??(c.review!=="rejected"&&linkedTo.get(c.streamer_id)?.includes(id)?"linked":null);
@@ -479,10 +481,9 @@ export default function Dashboard(){
  {view==="Overview"&&<div className={accounts.length?"lower-grid":"lower-grid single"}>{accounts.length>0&&postingToday}<section className="panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>What's happening in your workspace</p></div><Activity size={18} className="muted"/></div><div className="activity-list">{data?.events.length?data.events.slice(0,4).map(e=><div key={e.id} className="activity-item"><span className="activity-mark"><Check size={13}/></span><div><p>{e.message}</p><small>{when(e.created_at)}</small></div></div>):<div className="activity-empty"><Clock3 size={26}/><h3>A fresh start</h3><p>Your channel and settings changes will appear here.</p></div>}</div></section></div>}
  </>}
  {view==="Connections"&&<>{zernioPanel}{(data?.publishing.instagram||instagramAccounts.length>0)&&instagramPanel}<p className="muted connection-note">Connecting an account uses that platform&apos;s own sign-in. Clipflow never sees your password.</p></>}
- {view==="Settings"&&<div className="settings-layout"><SettingsNav tab={settingsTab} onTab={setSettingsTab} tabs={(["clips","moments","posting","recordings","pc","team",...(data?.plan?["plan" as const]:[]),"account","device"] as SettingsTab[])} linkTwitch={!!data?.account?.twitch&&data.account.twitchLogin===null&&data.account.googleEmail==null}/><div className="settings-main"><p className="settings-scope">Applies to: {scopeOf(settingsTab)}</p>
+ {view==="Settings"&&<div className="settings-layout"><SettingsNav tab={settingsTab} onTab={setSettingsTab} tabs={(["clips","moments","posting","recordings","pc","team",...(data?.plan?["plan" as const]:[]),"account"] as SettingsTab[])} linkTwitch={!!data?.account?.twitch&&data.account.twitchLogin===null&&data.account.googleEmail==null}/><div className="settings-main"><p className="settings-scope">Applies to: {scopeOf(settingsTab)}</p>
  {settingsTab==="plan"&&data?.plan&&<PlanPanel plan={data.plan}/>}
  {settingsTab==="team"&&<TeamSettings/>}
- {settingsTab==="device"&&<DeviceSettings {...device}/>}
  {settingsTab==="account"&&data?.account&&(data.account.twitch||data.account.session)&&<section className="panel settings-group"><div className="group-head"><Link2 size={18}/><div><h2>Sign-in</h2><p>How you sign in to this workspace.</p></div></div><div className="group-body">
   {data.account.twitch&&<div className="settings-row"><div><strong>Sign in with Twitch</strong><small>{data.account.twitchLogin!==null?<>Linked{data.account.twitchLogin?<> to <b>@{data.account.twitchLogin}</b></>:null}. You can sign in with it.</>:"Link your Twitch account to sign in with it. Your clips, channels and settings stay in this workspace."}</small></div>{data.account.twitchLogin===null?<a className="primary button-link" href="/api/auth/twitch/start?return_to=/" target="_top">Link Twitch</a>:<span className="settings-state">Linked</span>}</div>}
   {data.account.google&&<div className="settings-row"><div><strong>Sign in with Google</strong><small>{data.account.googleEmail!=null?<>Linked{data.account.googleEmail?<> to <b>{data.account.googleEmail}</b></>:null}. You can sign in with it.</>:"Link your Google account to sign in with it too. Your clips, channels and settings stay in this workspace."}</small></div>{data.account.googleEmail==null?<a className="primary button-link" href="/api/auth/google/start?return_to=/" target="_top">Link Google</a>:<span className="settings-state">Linked</span>}</div>}
