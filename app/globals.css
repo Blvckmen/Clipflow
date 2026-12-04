@@ -1189,3 +1189,10 @@ button.account-streamers{max-width:none;justify-self:start}
 .post-when input[type=datetime-local],.post-when-days{grid-column:2;margin-top:4px;max-width:100%}
 .post-when-days{display:flex;align-items:center;gap:6px}
 .post-when-days input{width:72px}
+
+.account-health-panel>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.account-health-panel>summary::-webkit-details-marker{display:none}
+.account-health-panel>summary:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.account-health-panel>summary>span{width:9px;height:9px;flex:0 0 auto;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+.account-health-panel[open]>summary>span{transform:rotate(225deg)}
+.account-health-panel>.posting-list{padding:0 16px 14px}
