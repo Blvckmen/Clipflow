@@ -38,7 +38,19 @@ class DeployError extends Error {}
 function fail(msg) { throw new DeployError(msg); }
 
 async function cf(path, init = {}) {
-  const response = await fetch("https://api.cloudflare.com/client/v4" + path, { ...init, headers: { authorization: "Bearer " + token, "content-type": "application/json", ...init.headers } });
+  let response;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      response = await fetch("https://api.cloudflare.com/client/v4" + path, { ...init, headers: { authorization: "Bearer " + token, "content-type": "application/json", ...init.headers } });
+      break;
+    } catch (error) {
+      // GET requests are safe to retry; don't repeat writes when a connection drops.
+      if ((init.method && init.method.toUpperCase() !== "GET") || attempt >= 2) {
+        throw new Error("Cloudflare request failed for " + path, { cause: error });
+      }
+      await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+    }
+  }
   let body = null;
   try { body = await response.json(); } catch { /* not json */ }
   return { status: response.status, ok: response.ok && body?.success !== false, result: body?.result, errors: (body?.errors ?? []).map(e => e.code + ": " + e.message).join("; ") || "HTTP " + response.status };
