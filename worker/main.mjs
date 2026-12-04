@@ -18,6 +18,7 @@ import { makeHighlightVideo } from "./highlights-video.mjs";
 import { makeMontage, ownerStreamer } from "./autocut.mjs";
 import { renderClip, videoInfo } from "./render.mjs";
 import { applyReaction } from "./reaction.mjs";
+import { withRetry } from "./retry.mjs";
 import { backgroundStart, chooseBackground, localBackground } from "./backgrounds.mjs";
 import { Recorder } from "./recorder.mjs";
 import { chatSample, LANGUAGE_NAMES, pickerEnabled, rateMoments, rateSegments, sentencesOf, spreadWords, setWriterEnabled, translateClip, writeClipText, writerEnabled } from "./writer.mjs";
@@ -1209,7 +1210,7 @@ async function rerender(job) {
     if (!source || !await access(source).then(() => true, () => false)) {
       // The worker no longer has this clip (pruned or captured elsewhere): fetch the source the dashboard stored.
       await mkdir(scratch, { recursive: true });
-      const response = await api("/api/worker/clips/" + job.id + "/source", { timeout: 180_000 });
+      const response = await withRetry(() => api("/api/worker/clips/" + job.id + "/source", { timeout: 180_000 }), { signal: controller.signal });
       if (!response.ok) throw new Error("source download HTTP " + response.status);
       source = join(scratch, "source.mp4");
       await writeFile(source, Buffer.from(await response.arrayBuffer()));
@@ -1235,7 +1236,11 @@ async function rerender(job) {
       }
     }
     // The clip's length after jump cuts, which can be shorter than its trim.
-    const upload = await api("/api/worker/clips/" + job.id + "/render", { method: "PUT", body: await readFile(out), headers: { "content-type": "video/mp4", "x-edit-rev": String(job.rev), "x-clip-sha256": result.sha, "x-clip-duration": String(result.duration) }, timeout: 180_000 });
+    // A passing failure (a 503 while the dashboard or Cloudflare hiccups, a dropped connection) is retried over about
+    // four minutes rather than failing an edit that rendered fine (worker/retry.mjs).
+    const body = await readFile(out);
+    const upload = await withRetry(() => api("/api/worker/clips/" + job.id + "/render", { method: "PUT", body, headers: { "content-type": "video/mp4", "x-edit-rev": String(job.rev), "x-clip-sha256": result.sha, "x-clip-duration": String(result.duration) }, timeout: 180_000 }),
+      { signal: controller.signal, onRetry: (why, wait) => problem("Re-render upload for clip " + job.id + " failed (" + why + "), trying again in " + wait / 1000 + "s") });
     // 409: the clip was edited again meanwhile; the newer revision arrives with the next config poll.
     if (!upload.ok && upload.status !== 409) throw new Error("upload HTTP " + upload.status);
     console.log("Re-rendered clip", job.id, "(edit " + job.rev + ", " + result.duration + "s)");
