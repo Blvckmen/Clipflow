@@ -1320,3 +1320,5 @@ button.account-streamers{max-width:none;justify-self:start}
 /* Settings: the worker's connect and help buttons above This PC, and Discord alerts under Posting (moved from the Alerts & worker page). */
 .settings-worker-actions{margin-bottom:14px}
 .settings-main>.alerts-panel{margin-top:18px}
+/* Settings → Look & backgrounds (moved from its own page): the settings column already spaces its panels. */
+.settings-main>.background-library,.settings-main>.split-settings{margin-top:0}

@@ -4,9 +4,10 @@ import { SHOWN } from "../lib/shown-features.mjs";
 // Settings in short categories (after the ClipFlow 2.0 Phase 14 design): a menu on the left, the chosen category on
 // the right, and who each one applies to. The workspace settings still save together with the bar at the bottom, so
 // switching category never loses a change.
-export type SettingsTab = "clips" | "moments" | "posting" | "recordings" | "pc" | "team" | "plan" | "account";
+export type SettingsTab = "clips" | "look" | "moments" | "posting" | "recordings" | "pc" | "team" | "plan" | "account";
 export const SETTINGS_TABS: { id: SettingsTab; title: string; desc: string; scope: string }[] = [
   { id: "clips", title: "Clips", desc: "Length, layout and text", scope: "Workspace · every channel, unless a channel sets its own" },
+  { id: "look", title: "Look & backgrounds", desc: "Split screens and layouts", scope: "Your backgrounds, and each channel's split-screen layout" },
   { id: "moments", title: "Finding moments", desc: "What makes a clip", scope: "Workspace · every channel, unless a channel sets its own" },
   { id: "posting", title: "Posting", desc: "Review, post text and alerts", scope: "Workspace · every account, unless an account sets its own" },
   { id: "recordings", title: "Recordings", desc: "Streams and highlights", scope: "Workspace" },
