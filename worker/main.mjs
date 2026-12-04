@@ -13,7 +13,7 @@ import { chatSpike, commandTrigger, perSecond } from "./highlights.mjs";
 import { eventText, openChat } from "./chat.mjs";
 import { PROBE_TIMEOUT_MS, lift, probeLive, processWindow, sourceWords, streamlink } from "./media.mjs";
 import { checkHealth, codeStamp } from "./health.mjs";
-import { normalizeEdit } from "./edit.mjs";
+import { normalizeEdit, reactionAreas } from "./edit.mjs";
 import { makeHighlightVideo } from "./highlights-video.mjs";
 import { makeMontage, ownerStreamer } from "./autocut.mjs";
 import { renderClip, videoInfo } from "./render.mjs";
@@ -1241,7 +1241,7 @@ async function rerender(job) {
         if (!response.ok) throw new Error(response.status === 404 ? "the take was deleted" : "download HTTP " + response.status);
         const take = join(scratch, "take-" + job.rev);
         await writeFile(take, Buffer.from(await response.arrayBuffer()));
-        const mixed = await applyReaction(out, take, edit.reaction, { length: result.duration + 1 }, controller.signal);
+        const mixed = await applyReaction(out, take, edit.reaction, { length: result.duration + 1, ...reactionAreas(edit, info.width, info.height) }, controller.signal);
         if (mixed) Object.assign(result, mixed);
       } catch (error) {
         if (controller.signal.aborted) throw error;

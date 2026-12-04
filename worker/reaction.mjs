@@ -11,13 +11,14 @@ async function hasVideo(file, signal) {
 }
 
 /**
- * Rewrites `out` (the rendered clip) with `take` laid over it per `reaction`. `length`: the clip's seconds.
- * Returns { sha, size } of the new file. Throws when ffmpeg fails (the caller decides whether to keep the plain render).
+ * Rewrites `out` (the rendered clip) with `take` laid over it per `reaction`. `length`: the clip's seconds; `title` /
+ * `keep`: worker/edit.mjs reactionAreas (optional). Returns { sha, size } of the new file. Throws when ffmpeg fails
+ * (the caller decides whether to keep the plain render).
  */
-export async function applyReaction(out, take, reaction, { length }, signal) {
+export async function applyReaction(out, take, reaction, { length, title = null, keep = null }, signal) {
   const info = await videoInfo(out, signal);
   const [clipAudio, takeAudio, takeVideo] = await Promise.all([hasAudio(out, signal), hasAudio(take, signal), reaction.layout === "voice" ? false : hasVideo(take, signal)]);
-  const { graph, video, audio } = reactionGraph(reaction, { W: info.width, H: info.height, length, clipAudio, takeAudio, takeVideo });
+  const { graph, video, audio } = reactionGraph(reaction, { W: info.width, H: info.height, length, clipAudio, takeAudio, takeVideo, title, keep });
   if (!video && audio !== "[aout]") return null; // nothing of the take to add (no camera for this layout, no sound)
   const mixed = out.replace(/\.mp4$/, "") + "-reaction.mp4";
   try {

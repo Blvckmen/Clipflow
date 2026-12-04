@@ -365,6 +365,31 @@ export function captionSeat(frame) {
   if (frame.mode === "gameui") return 0.55;
   return 0.72;
 }
+
+// Where a reaction take (worker/reaction-edit.mjs) must not cover, and what its split keeps, as [top, bottom] fractions
+// of the height: title, the opening title's band (null without one); keep, the band from the title to the subtitles
+// that takes in the stream's picture. Only "blur" and "fit" leave bars around the picture; the other framings fill the
+// frame, so keep is all of it. Sizes are estimated from the text (a line wraps at its wrap width), with a little room.
+// sw x sh: the stream's size.
+export function reactionAreas(edit, sw, sh) {
+  const H0 = canvas({ aspect: edit.frame?.aspect }).H, pad = 0.015, h = edit.hook, c = edit.captions;
+  let title = null;
+  if (h && h.on !== false && h.text?.trim()) {
+    const wrap = hookPlacement({ ...edit, frame: { ...edit.frame, _renderScale: 1 } }).wrap;
+    let tall = 0;
+    for (const l of hookLines(edit)) tall += Math.max(1, Math.ceil((l.text.length * l.size * 0.55) / wrap)) * l.size * 1.25;
+    title = [Math.max(0, h.y - pad), Math.min(1, h.y + tall / H0 + pad)];
+  }
+  let keep = [0, 1];
+  if (edit.frame?.mode === "blur" || edit.frame?.mode === "fit") {
+    const L = layout(edit.frame, sw, sh), { H } = canvas(edit.frame);
+    keep = [Math.max(0, L.y) / H - pad, Math.min(H, L.y + L.h) / H + pad];
+    if (title) keep = [Math.min(keep[0], title[0]), Math.max(keep[1], title[1])];
+    if (c?.on) { const half = (c.size * 1.3) / H0; keep = [Math.min(keep[0], c.y - half), Math.max(keep[1], c.y + half)]; }
+    keep = [Math.max(0, keep[0]), Math.min(1, keep[1])];
+  }
+  return { title, keep };
+}
 // The white ring around a circle facecam, in pixels.
 export const RING = 6;
 // Where the webcam is cut from the stream (sx, sy, sw, sh in source pixels) and drawn on the canvas (x, y, w, h):

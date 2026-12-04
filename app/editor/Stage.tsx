@@ -3,10 +3,10 @@
 // loop, speed, sound, full screen, safe zones) and plain warnings about where the text sits.
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Eye, EyeOff, Maximize2, Pause, Play, Repeat, Volume2, VolumeX } from "lucide-react";
-import { HOOK_FADE_MS, HOOK_OUTLINE, HOOK_X, HOOK_Y, MULTI, activeCue, hookLines, multiAreas, multiPlacements, camAreas, canvas as frameSize, facecamPlacement, hookLook, hookOutlineColor, hookPlacement, layout, splitAreas, stacks, zoomAt } from "../../worker/edit.mjs";
+import { HOOK_FADE_MS, HOOK_OUTLINE, HOOK_X, HOOK_Y, MULTI, activeCue, hookLines, multiAreas, multiPlacements, camAreas, canvas as frameSize, facecamPlacement, hookLook, hookOutlineColor, hookPlacement, layout, reactionAreas, splitAreas, stacks, zoomAt } from "../../worker/edit.mjs";
 import { drawCam, drawChat, drawGameUi, drawMulti, drawText, pop } from "./draw";
 import { layoutWarnings } from "./warnings.mjs";
-import { SPLIT_TOP, cornerBox } from "../../worker/reaction-edit.mjs";
+import { SPLIT_TOP, cornerBox, splitBand } from "../../worker/reaction-edit.mjs";
 import { clamp, fmt, setMedia, type Box, type Bundle, type Change, type ClipTimeline, type Edit, type Frame } from "./types";
 
 type Cue = { start: number; end: number; words: { t: string; s: number; k?: boolean }[] };
@@ -21,8 +21,9 @@ const SPEEDS = [0.5, 1, 1.5, 2];
 // shows plainly. Returns the box around all its lines.
 // A reaction take on the finished picture (edit.reaction), the way worker/reaction-edit.mjs reactionGraph lays it over
 // the render: a corner circle or rounded box, or the clip shrunk into the top over a blurred fill of itself with the take
-// filling the bottom. `scratch` holds a copy of the frame for the split. Voice only draws nothing.
-function drawReaction(ctx: CanvasRenderingContext2D, e: Edit, take: HTMLVideoElement | null, showing: boolean, scratch: HTMLCanvasElement) {
+// filling the bottom. `scratch` holds a copy of the frame for the split; `areas` is reactionAreas (the title the corner
+// keeps off, the band the split keeps). Voice only draws nothing.
+function drawReaction(ctx: CanvasRenderingContext2D, e: Edit, take: HTMLVideoElement | null, showing: boolean, scratch: HTMLCanvasElement, areas: { title: number[] | null; keep: number[] }) {
   const r = e.reaction, { W, H } = frameSize(e.frame);
   if (!r || r.layout === "voice") return;
   const face = take && showing && take.readyState >= 2 && take.videoWidth > 0 ? take : null;
@@ -37,14 +38,15 @@ function drawReaction(ctx: CanvasRenderingContext2D, e: Edit, take: HTMLVideoEle
   };
   if (r.layout === "corner") {
     if (!face) return;
-    const { side, x, y } = cornerBox(r, W, H), c = Math.round(side * 0.12);
+    const { side, x, y } = cornerBox(r, W, H, areas.title), c = Math.round(side * 0.12);
     ctx.save(); ctx.beginPath();
     if (r.shape === "circle") ctx.arc(x + side / 2, y + side / 2, side / 2 - 1, 0, Math.PI * 2);
     else ctx.roundRect(x, y, side, side, c);
     ctx.clip(); cover(x, y, side, side); ctx.restore();
     return;
   }
-  const top = Math.round((H * SPLIT_TOP) / 2) * 2, fw = Math.round(W * top / H);
+  // Only the band that matters (splitBand: the title, the stream's picture and the subtitles), as the render does.
+  const top = Math.round((H * SPLIT_TOP) / 2) * 2, [by, bh] = splitBand(areas.keep, H), fw = Math.round(W * top / bh);
   if (scratch.width !== W || scratch.height !== H) { scratch.width = W; scratch.height = H; }
   const s = scratch.getContext("2d");
   if (!s) return;
@@ -52,9 +54,10 @@ function drawReaction(ctx: CanvasRenderingContext2D, e: Edit, take: HTMLVideoEle
   ctx.save();
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, top); ctx.clip();
-  const fill = 1.04; // the whole frame covers the top's width already; a little more hides the blur's soft edges
-  ctx.filter = "blur(18px)"; ctx.drawImage(scratch, (W - W * fill) / 2, (top - H * fill) / 2, W * fill, H * fill); ctx.filter = "none";
-  ctx.drawImage(scratch, (W - fw) / 2, 0, fw, top);
+  const fill = 1.04; // the band covers the top's width already; a little more hides the blur's soft edges
+  const fh = bh * (W * fill / W);
+  ctx.filter = "blur(18px)"; ctx.drawImage(scratch, 0, by, W, bh, (W - W * fill) / 2, (top - fh) / 2, W * fill, fh); ctx.filter = "none";
+  ctx.drawImage(scratch, 0, by, W, bh, (W - fw) / 2, 0, fw, top);
   ctx.restore();
   ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, H - top); ctx.clip(); cover(0, top, W, H - top); ctx.restore();
   ctx.restore();
@@ -202,7 +205,7 @@ export function Stage({ bundle, edit, editRef, change, video, cues, chat, tl, pl
         tk.volume = clamp(r.volume, 0, 1);
       }
       v.volume = r && r.volume > 0 && showing ? clamp(r.clipVolume, 0, 1) : 1;
-      if (r) drawReaction(ctx, e, tk, showing, scratch.current ??= document.createElement("canvas"));
+      if (r) drawReaction(ctx, e, tk, showing, scratch.current ??= document.createElement("canvas"), reactionAreas(e, sw, sh));
       // Warnings: from the last place each text was drawn, kept while it's off screen between lines; dropped when the
       // text is turned off or its look changes.
       const key = JSON.stringify([e.frame.aspect, c.on, c.y, c.size, c.words, c.align, e.hook.text, e.hook.on, e.hook.x, e.hook.y, e.hook.size, e.hook.align]);
