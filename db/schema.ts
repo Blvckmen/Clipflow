@@ -307,3 +307,6 @@ export const viewerClipCandidates=sqliteTable("viewer_clip_candidates",{
 },t=>[primaryKey({columns:[t.owner,t.clipId]}),index("viewer_clip_candidates_owner_state").on(t.owner,t.state)]);
 
 export const recordingUploads=sqliteTable("recording_uploads",{id:text("id").primaryKey(),owner:text("owner").notNull(),streamerId:text("streamer_id").notNull(),name:text("name").notNull(),size:integer("size").notNull(),clipCount:integer("clip_count").notNull().default(0),uploadId:text("upload_id"),parts:text("parts").notNull().default("[]"),complete:integer("complete").notNull().default(0),createdAt:text("created_at").notNull()},t=>[index("recording_uploads_owner").on(t.owner,t.complete)]);
+
+// Dashboard page views (lib/page-views.mjs, drizzle/0060_page_views.sql): how often each page is opened, per workspace and UTC day.
+export const pageViews=sqliteTable("page_views",{owner:text("owner").notNull(),day:text("day").notNull(),page:text("page").notNull(),views:integer("views").notNull().default(0)},t=>[primaryKey({columns:[t.owner,t.day,t.page]})]);

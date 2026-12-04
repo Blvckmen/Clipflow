@@ -421,6 +421,13 @@
       "when": 1796630400000,
       "tag": "0059_streamer_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1796716800000,
+      "tag": "0060_page_views",
+      "breakpoints": true
     }
   ]
 }

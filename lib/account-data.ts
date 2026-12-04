@@ -9,7 +9,7 @@ import { stripe } from "./stripe.mjs";
 export const OWNER_TABLES = [
   "clip_versions", "clip_translations", "clip_retries", "posts", "streamer_accounts", "viewer_clip_candidates", "recording_requests", "live_clip_marks", "recording_uploads",
   "recordings", "highlights", "autocuts", "backgrounds", "text_styles", "clips", "accounts", "zernio_keys", "streamers", "events", "billing",
-  "pairing_codes", "worker_tokens", "auth_identities", "sessions", "preferences",
+  "pairing_codes", "worker_tokens", "auth_identities", "sessions", "page_views", "preferences",
 ] as const;
 // Team review (lib/team.mjs): rows that belong to a person either as the workspace's owner or as a clipper on someone
 // else's team, by these columns. A person's reactions and reaction takes (their camera and voice) go with them wherever

@@ -16,6 +16,7 @@ export default function PrivacyPage() {
       <li><b>Connected accounts.</b> If you connect TikTok, Instagram, or YouTube to post clips, we keep what&apos;s needed to post for you. Any access token is stored encrypted. Discord alert links are stored encrypted too.</li>
       <li><b>Team review.</b> If you invite clippers, or join someone&apos;s team, we keep your name as shown to the team, your reactions and notes on clips, and any reaction recordings you make. A reaction recording can include your camera and voice.</li>
       <li><b>The worker on your PC.</b> The worker records streams and makes clips on your own computer. It sends the dashboard the clips, their source footage, and status reports (what it&apos;s doing, and your PC&apos;s cores and memory).</li>
+      <li><b>Which dashboard pages you open.</b> A count per page per day (for example, Library opened 6 times on a Monday), so we can see which parts of Clipflow get used and improve those. Nothing about what&apos;s on the page, and nothing outside Clipflow.</li>
       <li><b>One cookie.</b> A sign-in cookie keeps you signed in for up to 30 days. Only a hash of it is stored on our side. There are no advertising or tracking cookies.</li>
     </ul>
 
@@ -26,7 +27,8 @@ export default function PrivacyPage() {
       <li>making, editing, and storing clips;</li>
       <li>writing post captions from transcripts;</li>
       <li>posting where and when you choose;</li>
-      <li>showing your team the clips you share with them.</li>
+      <li>showing your team the clips you share with them;</li>
+      <li>deciding what to improve, from how often each page is opened.</li>
     </ul>
     <p>We don&apos;t sell your data, show ads, or use your clips to train AI models.</p>
 
