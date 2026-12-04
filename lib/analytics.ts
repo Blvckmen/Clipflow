@@ -20,6 +20,29 @@ async function readers(env: Env, db: D1Database, owner: string): Promise<Connect
   return usesSite ? [...own, site] : own;
 }
 
+type PostNumbers = { id: string; views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; metrics_at: string | null };
+// A workspace's published posts by "<platform>|<platform's post id>" (media_id) and "<platform>|<Zernio post id>"
+// (container_id).
+type Published = { media: Map<string, PostNumbers[]>; sent: Map<string, PostNumbers[]> };
+
+export async function publishedPosts(db: D1Database, owner: string): Promise<Published> {
+  const { results } = await db.prepare("SELECT id,platform,media_id,container_id,views,likes,comments,shares,saves,metrics_at FROM posts INDEXED BY posts_owner_state WHERE owner=? AND state='published'")
+    .bind(owner).all<PostNumbers & { platform: string; media_id: string | null; container_id: string | null }>();
+  const media = new Map<string, PostNumbers[]>(), sent = new Map<string, PostNumbers[]>();
+  const add = (map: Map<string, PostNumbers[]>, k: string, row: PostNumbers) => { const list = map.get(k); if (list) list.push(row); else map.set(k, [row]); };
+  for (const { platform, media_id, container_id, ...row } of results) {
+    if (media_id) add(media, platform + "|" + media_id, row);
+    if (container_id) add(sent, platform + "|" + container_id, row);
+  }
+  return { media, sent };
+}
+
+/** The published posts a Zernio entry is about: by the platform's post id, or by the Zernio post they were sent as. */
+export function matches(published: Published, platform: string, platformPostId: string | undefined, zernioId: string | undefined): PostNumbers[] {
+  const found = [...(platformPostId ? published.media.get(platform + "|" + platformPostId) ?? [] : []), ...(zernioId ? published.sent.get(platform + "|" + zernioId) ?? [] : [])];
+  return [...new Set(found)];
+}
+
 export async function syncAnalytics(env: Env, now = Date.now()) {
   const db = env.DB!;
   const scanned = await db.prepare("SELECT at FROM sync_state WHERE key='analytics:scan'").first<{ at: string }>();
@@ -30,7 +53,7 @@ export async function syncAnalytics(env: Env, now = Date.now()) {
   // all D1 reads, which pushed the site past D1's daily read allowance).
   const { results: owners } = await db.prepare("SELECT o.owner FROM (SELECT DISTINCT owner FROM accounts WHERE provider='zernio') o WHERE (SELECT 1 FROM posts p WHERE p.owner=o.owner AND p.state='published' LIMIT 1) IS NOT NULL").all<{ owner: string }>();
   for (const { owner } of owners) {
-    let measured = false;
+    let measured = false, mine: Published | null = null;
     for (const connection of await readers(env, db, owner).catch(() => [] as Connection[])) {
       const key = "analytics:" + owner + ":" + (connection.keyId ?? "site");
       const last = await db.prepare("SELECT at,note FROM sync_state WHERE key=?").bind(key).first<{ at: string; note: string | null }>();
@@ -39,6 +62,9 @@ export async function syncAnalytics(env: Env, now = Date.now()) {
       let note: string | null = null;
       try {
         const updates: D1PreparedStatement[] = [], iso = new Date(now).toISOString();
+        // The workspace's published posts, read once (one row each) and matched here: an UPDATE per Zernio post that
+        // looked its own match up read several rows each, for every post Zernio lists, every hour.
+        mine ??= await publishedPosts(db, owner);
         for (let page = 1; page <= MAX_PAGES; page++) {
           const { posts, pages, access } = await listAnalytics(connection, page);
           if (!access) { note = "no-access"; break; }
@@ -46,14 +72,15 @@ export async function syncAnalytics(env: Env, now = Date.now()) {
             const entries = post.platforms?.length ? post.platforms : [{ platform: post.platform ?? "", platformPostId: undefined, analytics: post.analytics }];
             for (const entry of entries) {
               const m: ZernioMetrics = entry.analytics ?? {};
-              // Match Clipflow's post by the platform's post id, or by the Zernio post it was sent as. The unary + keeps
-              // SQLite on the media/container indexes rather than walking all the owner's published posts. Only posts
-              // whose numbers changed (or were never read) are written: rewriting every post hourly used most of D1's
-              // daily write allowance. When the numbers were last read is sync_state's time (analyticsSummary syncedAt).
-              updates.push(db.prepare(`UPDATE posts SET views=?1,likes=?2,comments=?3,shares=?4,saves=?5,metrics_at=?6
-                WHERE id IN (SELECT id FROM posts WHERE media_id=?7 UNION ALL SELECT id FROM posts WHERE container_id=?8) AND +owner=?9 AND +state='published' AND +platform=?10
-                AND (metrics_at IS NULL OR views IS NOT ?1 OR likes IS NOT ?2 OR comments IS NOT ?3 OR shares IS NOT ?4 OR saves IS NOT ?5)`)
-                .bind(count(m.views), count(m.likes), count(m.comments), count(m.shares), count(m.saves), iso, entry.platformPostId ?? "", post.latePostId ?? post._id, owner, entry.platform));
+              const n = [count(m.views), count(m.likes), count(m.comments), count(m.shares), count(m.saves)] as const;
+              // Clipflow's posts by the platform's post id, or by the Zernio post they were sent as. Only posts whose
+              // numbers changed (or were never read) are written: rewriting every post hourly used most of D1's daily
+              // write allowance. When the numbers were last read is sync_state's time (analyticsSummary syncedAt).
+              for (const row of matches(mine, entry.platform, entry.platformPostId, post.latePostId ?? post._id)) {
+                if (row.metrics_at !== null && row.views === n[0] && row.likes === n[1] && row.comments === n[2] && row.shares === n[3] && row.saves === n[4]) continue;
+                [row.views, row.likes, row.comments, row.shares, row.saves] = n; row.metrics_at = iso;
+                updates.push(db.prepare("UPDATE posts SET views=?,likes=?,comments=?,shares=?,saves=?,metrics_at=? WHERE id=? AND state='published'").bind(...n, iso, row.id));
+              }
             }
           }
           if (page >= pages) break;
