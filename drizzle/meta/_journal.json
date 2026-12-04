@@ -414,6 +414,13 @@
       "when": 1796544000000,
       "tag": "0058_team",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1796630400000,
+      "tag": "0059_streamer_schedule",
+      "breakpoints": true
     }
   ]
 }

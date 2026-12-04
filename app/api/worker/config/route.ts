@@ -4,6 +4,7 @@ import { defaults, readWorkerSettings, workerSettingsRev } from "../../../../lib
 import { workerOwner } from "../../../../lib/worker-auth";
 import { automationAllowed } from "../../../../lib/billing";
 import { readStreamerViewerClips, readViewerClips } from "../../../../lib/viewer-clips.mjs";
+import { effectiveStatus, readSchedule } from "../../../../lib/schedule.mjs";
 export const dynamic="force-dynamic";
 const parse=(json:unknown)=>{try{return typeof json==="string"?JSON.parse(json):null;}catch{return null;}};
 // A streamer's own transcription, subtitles and hook choices (only true/false values; anything else follows the workspace).
@@ -20,7 +21,7 @@ export async function GET(request:Request){
    await db.prepare("INSERT INTO events (id,owner,message,created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM worker_tokens WHERE owner=? AND last_seen=?) AND NOT EXISTS (SELECT 1 FROM events WHERE owner=? AND created_at>=? AND message=?)").bind(crypto.randomUUID(),owner,gapMessage,heartbeatIso,owner,previousHeartbeat.last_seen,owner,previousHeartbeat.last_seen,gapMessage).run();
   }
   const [s,p,r,wt,b,rec,req,tr,hl,vc,ry,ac,acCancelled]=await Promise.all([
-   db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds,clip_duration,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null;clip_duration:number|null;output_quality:string|null;moment_preset:string|null;moment_sensitivity:number|null;clip_cooldown_seconds:number|null;lead_in_seconds:number|null;tail_out_seconds:number|null}>(),
+   db.prepare("SELECT id,url,status,style,capture_mode,clip_text,learned,viewer_clips,daily_limit,interval_seconds,clip_duration,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds,schedule FROM streamers WHERE owner=? ORDER BY priority IS NULL,priority,created_at").bind(owner).all<{id:string;url:string;status:string;style:string|null;capture_mode:string|null;clip_text:string|null;learned:string|null;viewer_clips:string|null;daily_limit:number|null;interval_seconds:number|null;clip_duration:number|null;output_quality:string|null;moment_preset:string|null;moment_sensitivity:number|null;clip_cooldown_seconds:number|null;lead_in_seconds:number|null;tail_out_seconds:number|null;schedule:string|null}>(),
    db.prepare("SELECT duration,daily_limit,captions,framing,control,style,transcribe,hooks,recording_days,import_clips,viewer_clips,clip_command,learn,worker_settings,autocut_paused,output_quality,moment_preset,moment_sensitivity,clip_cooldown_seconds,lead_in_seconds,tail_out_seconds FROM preferences WHERE owner=?").bind(owner).first(),
    // Edits saved in the dashboard that still need rendering, oldest request first.
    // signals: the source's loudness, for jump cuts and punch-in zooms.
@@ -53,7 +54,8 @@ export async function GET(request:Request){
   // A workspace whose trial or plan has ended reads as paused (nothing recorded or made, what's queued kept) until a
   // plan is chosen. Only with billing on, and a failed check runs as usual (lib/billing.ts).
   const control=p?.control??defaults.control,running=control==="running"&&!await automationAllowed(env,db,owner)?"paused":control;
-  // streamers is in recording-priority order: the worker gives full capture slots to the first live ones.
+  // streamers is in recording-priority order: the worker gives full capture slots to the first live ones. A channel with
+  // a recording schedule reads as stopped outside its set times (lib/schedule.mjs), so nothing new is recorded then.
   return Response.json({
    control:running,duration:p?.duration??defaults.duration,dailyLimit:p?.daily_limit??defaults.dailyLimit,intervalSeconds:p?.interval_seconds??defaults.intervalSeconds,outputQuality:p?.output_quality??defaults.outputQuality,momentPreset:p?.moment_preset??defaults.momentPreset,momentSensitivity:p?.moment_sensitivity??defaults.momentSensitivity,clipCooldownSeconds:p?.clip_cooldown_seconds??defaults.clipCooldownSeconds,leadInSeconds:p?.lead_in_seconds??defaults.leadInSeconds,tailOutSeconds:p?.tail_out_seconds??defaults.tailOutSeconds,captions:p?!!p.captions:defaults.captions,transcribe:p?!!p.transcribe:defaults.transcribe,hooks:p?p.hooks==null||!!p.hooks:defaults.hooks,framing:p?.framing??defaults.framing,
    style:parse(p?.style),
@@ -69,7 +71,7 @@ export async function GET(request:Request){
    // Whether this site lends its Twitch app to workers without one (app/api/worker/twitch).
    twitchApp:!!((env as {TWITCH_CLIENT_ID?:string}).TWITCH_CLIENT_ID&&(env as {TWITCH_CLIENT_SECRET?:string}).TWITCH_CLIENT_SECRET),
    worker:readWorkerSettings(p?.worker_settings),workerRev:workerSettingsRev(readWorkerSettings(p?.worker_settings)),
-   streamers:s.results.map(x=>({id:x.id,url:x.url,status:x.status,style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,duration:x.clip_duration??null,outputQuality:x.output_quality??null,momentPreset:x.moment_preset??null,momentSensitivity:x.moment_sensitivity??null,clipCooldownSeconds:x.clip_cooldown_seconds??null,leadInSeconds:x.lead_in_seconds??null,tailOutSeconds:x.tail_out_seconds??null,feedback:feedback[x.id]??{good:0,missed:0,notInteresting:0},...chatWeightOf(x.learned,p?.learn)})),
+   streamers:s.results.map(x=>({id:x.id,url:x.url,status:effectiveStatus(x.status,readSchedule(x.schedule),heartbeatNow),style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,duration:x.clip_duration??null,outputQuality:x.output_quality??null,momentPreset:x.moment_preset??null,momentSensitivity:x.moment_sensitivity??null,clipCooldownSeconds:x.clip_cooldown_seconds??null,leadInSeconds:x.lead_in_seconds??null,tailOutSeconds:x.tail_out_seconds??null,feedback:feedback[x.id]??{good:0,missed:0,notInteresting:0},...chatWeightOf(x.learned,p?.learn)})),
    liveClipMarks:liveClipMarks.map(x=>({id:x.id,streamerId:x.streamer_id,requestedAt:x.requested_at})),
    recordingDays:(p?.recording_days as number|undefined)??defaults.recordingDays,importClips:(p?.import_clips as number|undefined)??defaults.importClips,viewerClips:readViewerClips(p?.viewer_clips),
    viewerClipPicks:vc.results.map(x=>({id:x.clip_id,streamerId:x.streamer_id,title:x.title,duration:x.duration,views:x.views,createdAt:x.clip_created_at,videoId:x.video_id,vodOffset:x.vod_offset})),clipCommand:(p?.clip_command as string|undefined)??defaults.clipCommand,recordings:rec.results.map(x=>x.id),

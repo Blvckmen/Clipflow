@@ -1291,3 +1291,13 @@ button.account-streamers{max-width:none;justify-self:start}
 .legal-updated{font-size:13px!important;color:var(--muted)!important;margin-bottom:22px}
 .legal-contact{margin-top:36px;border-top:1px solid var(--border);padding-top:18px}
 .lp-legal{display:inline-flex;gap:16px}
+/* Recording times (app/schedule-fields.tsx) */
+.schedule-fields{border:0;padding:0;margin:0;display:grid;gap:12px}
+.schedule-fields legend{display:none}
+.schedule-slot{display:flex;flex-wrap:wrap;align-items:end;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px}
+.schedule-slot label{display:grid;gap:4px;font-size:13px}
+.schedule-slot small{flex-basis:100%}
+.schedule-days{display:flex;flex-basis:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.schedule-days button{flex:1;background:none;border:0;padding:7px 0;font-size:12px;color:#a8b3c0;cursor:pointer}
+.schedule-days button.active{background:#202a1d;color:var(--lime)}
+.schedule-note{color:var(--muted)}

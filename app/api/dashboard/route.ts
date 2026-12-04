@@ -31,6 +31,7 @@ import { REJECT_REASON_KEYS, REJECT_WINDOW_DAYS } from "../../../lib/reject-reas
 import { PAIR_TTL_MS, hashPairCode, newPairCode, normalizePairCode } from "../../../lib/pairing.mjs";
 import { billingOn, limitReached, workspaceStanding } from "../../../lib/billing";
 import { PLANS } from "../../../lib/plans.mjs";
+import { readSchedule, describeSchedule } from "../../../lib/schedule.mjs";
 import { z } from "zod";
 const accountIds=z.array(z.string().uuid()).max(50).transform(x=>[...new Set(x)]);
 const clipIds=z.array(z.string().uuid()).min(1).max(200).transform(x=>[...new Set(x)]);
@@ -110,7 +111,7 @@ const actionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("assign"),streamerId:z.string().uuid(),accounts:accountIds}),
  z.object({action:z.literal("assignAccount"),accountId:z.string().uuid(),streamers:z.array(z.string().uuid()).max(500).transform(x=>[...new Set(x)])}),
  // Edits a streamer: display name, channel URL, whether it is clipped, and (optionally) which accounts post its clips.
- z.object({action:z.literal("editStreamer"),id:z.string().uuid(),name:z.string().trim().min(1).max(80),url:z.string().max(500),status:z.enum(["armed","paused","stopped"]).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),clipText:clipTextInput.optional(),postingRules:z.record(z.string(),z.unknown()).nullable().optional(),viewerClips:streamerViewerClipsSchema.optional(),dailyLimit:z.number().int().min(1).max(100).nullable().optional(),intervalSeconds:z.number().int().min(0).max(60).nullable().optional(),clipDuration:z.number().int().min(15).max(90).nullable().optional(),outputQuality:z.enum(outputQualities).nullable().optional(),momentPreset:z.enum(["more","balanced","best"]).nullable().optional(),momentSensitivity:z.number().int().min(0).max(100).nullable().optional(),clipCooldownSeconds:z.number().int().min(0).max(900).nullable().optional(),leadInSeconds:z.number().int().min(0).max(8).nullable().optional(),tailOutSeconds:z.number().int().min(0).max(8).nullable().optional()}),
+ z.object({action:z.literal("editStreamer"),id:z.string().uuid(),name:z.string().trim().min(1).max(80),url:z.string().max(500),status:z.enum(["armed","paused","stopped"]).optional(),accounts:accountIds.optional(),captureMode:captureMode.optional(),publishMode:publishMode.optional(),clipText:clipTextInput.optional(),postingRules:z.record(z.string(),z.unknown()).nullable().optional(),viewerClips:streamerViewerClipsSchema.optional(),dailyLimit:z.number().int().min(1).max(100).nullable().optional(),intervalSeconds:z.number().int().min(0).max(60).nullable().optional(),clipDuration:z.number().int().min(15).max(90).nullable().optional(),outputQuality:z.enum(outputQualities).nullable().optional(),momentPreset:z.enum(["more","balanced","best"]).nullable().optional(),momentSensitivity:z.number().int().min(0).max(100).nullable().optional(),clipCooldownSeconds:z.number().int().min(0).max(900).nullable().optional(),leadInSeconds:z.number().int().min(0).max(8).nullable().optional(),tailOutSeconds:z.number().int().min(0).max(8).nullable().optional(),schedule:z.unknown().optional()}),
  // Viewers' Twitch clips waiting for a decision ("ask me first"): make them into clips, or dismiss them.
  z.object({action:z.literal("viewerClips"),op:z.enum(["make","dismiss"]),ids:z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).min(1).max(100).transform(x=>[...new Set(x)])}),
  // Clips from a whole-stream recording: one moment picked in the player (seconds into it), or the best few.
@@ -289,7 +290,7 @@ export async function POST(request:Request){
    message="@"+account.username+(found.length?" now posts clips from "+found.map(s=>s.name).join(", ")+".":" no longer posts any streamer's clips.");
   }
   if(payload.action==="editStreamer"){
-   const current=await db.prepare("SELECT name,url,status,capture_mode,publish_mode,clip_text,output_quality FROM streamers WHERE id=? AND owner=?").bind(payload.id,owner).first<{name:string;url:string;status:string;capture_mode:string;publish_mode:string|null;clip_text:string|null;output_quality:string|null}>();
+   const current=await db.prepare("SELECT name,url,status,capture_mode,publish_mode,clip_text,output_quality,schedule FROM streamers WHERE id=? AND owner=?").bind(payload.id,owner).first<{name:string;url:string;status:string;capture_mode:string;publish_mode:string|null;clip_text:string|null;output_quality:string|null;schedule:string|null}>();
    if(!current)return Response.json({error:"Streamer not found."},{status:404});
    let channel;try{channel=parseStreamer(payload.url);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
    const moved=channel.url!==current.url;
@@ -309,6 +310,8 @@ export async function POST(request:Request){
    if(payload.clipDuration!==undefined)statements.push(db.prepare("UPDATE streamers SET clip_duration=? WHERE id=? AND owner=?").bind(payload.clipDuration,payload.id,owner));
    if(payload.outputQuality!==undefined)statements.push(db.prepare("UPDATE streamers SET output_quality=? WHERE id=? AND owner=?").bind(payload.outputQuality,payload.id,owner));
    for(const [input,column] of [["momentPreset","moment_preset"],["momentSensitivity","moment_sensitivity"],["clipCooldownSeconds","clip_cooldown_seconds"],["leadInSeconds","lead_in_seconds"],["tailOutSeconds","tail_out_seconds"]] as const){const value=payload[input];if(value!==undefined)statements.push(db.prepare(`UPDATE streamers SET ${column}=? WHERE id=? AND owner=?`).bind(value,payload.id,owner));}
+   // Scheduled recording: set times the channel is recorded (lib/schedule.mjs); null or nothing valid is any time.
+   if(payload.schedule!==undefined){const sched=readSchedule(payload.schedule);statements.push(db.prepare("UPDATE streamers SET schedule=? WHERE id=? AND owner=?").bind(sched&&JSON.stringify(sched),payload.id,owner));}
    if(payload.postingRules!==undefined){const rules=payload.postingRules&&readRules(payload.postingRules);statements.push(db.prepare("UPDATE streamers SET posting_rules=? WHERE id=? AND owner=?").bind(rules&&JSON.stringify(rules)!==JSON.stringify(emptyRules())?JSON.stringify(rules):null,payload.id,owner));}
    if(payload.accounts){
     const linked=await ownAccounts(payload.accounts);
@@ -318,7 +321,7 @@ export async function POST(request:Request){
     statements.push(keep.length?db.prepare("DELETE FROM streamer_accounts WHERE streamer_id=? AND owner=? AND account_id NOT IN ("+keep.map(()=>"?").join(",")+")").bind(payload.id,owner,...keep):db.prepare("DELETE FROM streamer_accounts WHERE streamer_id=? AND owner=?").bind(payload.id,owner));
     for(const a of linked)statements.push(db.prepare("INSERT OR IGNORE INTO streamer_accounts (streamer_id,account_id,owner,created_at) VALUES (?,?,?,?)").bind(payload.id,a.id,owner,iso));
    }
-   const changes=[payload.name!==current.name&&"renamed to "+payload.name,moved&&"now follows "+channel.url,payload.captureMode&&payload.captureMode!==current.capture_mode&&{clip:"clipped live",record:"recorded whole and clipped afterwards",both:"clipped live and recorded whole"}[payload.captureMode]+" from the next stream",payload.status&&payload.status!==current.status&&(payload.status==="armed"?"enabled":payload.status)].filter(Boolean);
+   const changes=[payload.name!==current.name&&"renamed to "+payload.name,moved&&"now follows "+channel.url,payload.captureMode&&payload.captureMode!==current.capture_mode&&{clip:"clipped live",record:"recorded whole and clipped afterwards",both:"clipped live and recorded whole"}[payload.captureMode]+" from the next stream",payload.status&&payload.status!==current.status&&(payload.status==="armed"?"enabled":payload.status),payload.schedule!==undefined&&describeSchedule(readSchedule(payload.schedule))!==describeSchedule(readSchedule(current.schedule))&&(readSchedule(payload.schedule)?"recorded "+describeSchedule(readSchedule(payload.schedule)):"recorded any time")].filter(Boolean);
    message="Saved "+current.name+(changes.length?": "+changes.join(", "):"")+".";
   }
   if(payload.action==="style"){

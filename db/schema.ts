@@ -35,6 +35,8 @@ export const streamers = sqliteTable("streamers", {
  outputQuality:text("output_quality"),
  // Per-channel moment picking controls; null follows the workspace's value.
  momentPreset:text("moment_preset"),momentSensitivity:integer("moment_sensitivity"),clipCooldownSeconds:integer("clip_cooldown_seconds"),leadInSeconds:integer("lead_in_seconds"),tailOutSeconds:integer("tail_out_seconds"),
+ // Scheduled recording (lib/schedule.mjs): set times the channel is recorded, as JSON; null is any time.
+ schedule:text("schedule"),
  // Clip length in seconds; null follows preferences.duration.
  clipDuration:integer("clip_duration"),
 },t=>[uniqueIndex("streamers_owner_url").on(t.owner,t.url)]);
