@@ -128,10 +128,10 @@ const actionSchema=z.discriminatedUnion("action",[
 ]);
 const ENGINE_FRESH_MS=5*60_000;
 const parse=(json:unknown)=>{try{return typeof json==="string"?JSON.parse(json):null;}catch{return null;}};
-// The library's clips, newest first, CLIPS_PAGE at a time: the dashboard loads the newest page, and ?before=<created_at>
+// The library's clips, newest first, CLIPS_PAGE at a time (each with its posts in one pass, posts_json; clipPosts): the dashboard loads the newest page, and ?before=<created_at>
 // pages further back ("Load older clips"), read through the clips_owner_created index.
 const CLIPS_PAGE=200;
-const CLIPS_SQL="SELECT c.id,c.streamer_id,c.created_at,c.duration,c.captions,c.size,c.file_key IS NOT NULL AS stored,c.review,c.reason,c.moment_feedback,json_extract(c.signals,'$.evidence') AS evidence,json_extract(c.signals,'$.quality') AS quality,json_extract(c.signals,'$.rating') AS moment_rating,c.edit AS edit_json,(c.edit IS NOT NULL OR c.file_key IS NOT NULL) AS editable,c.edit IS NULL AS legacy,c.post_caption,c.caption_source,c.source_key IS NOT NULL AS source_stored,c.render_state,c.render_error,c.rendered_at,c.edit_rev,c.thumb_rev,json_extract(c.signals,'$.score') AS score,s.name AS streamer,(SELECT json_group_object(p.account_id,p.state) FROM posts p WHERE p.clip_id=c.id AND p.round=(SELECT MAX(q.round) FROM posts q WHERE q.clip_id=p.clip_id AND q.account_id=p.account_id)) AS targets,(SELECT json_group_array(json_array(p.platform,p.views)) FROM posts p WHERE p.clip_id=c.id AND p.state='published' AND p.views IS NOT NULL) AS measured FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner";
+const CLIPS_SQL="SELECT c.id,c.streamer_id,c.created_at,c.duration,c.captions,c.size,c.file_key IS NOT NULL AS stored,c.review,c.reason,c.moment_feedback,json_extract(c.signals,'$.evidence') AS evidence,json_extract(c.signals,'$.quality') AS quality,json_extract(c.signals,'$.rating') AS moment_rating,c.edit AS edit_json,(c.edit IS NOT NULL OR c.file_key IS NOT NULL) AS editable,c.edit IS NULL AS legacy,c.post_caption,c.caption_source,c.source_key IS NOT NULL AS source_stored,c.render_state,c.render_error,c.rendered_at,c.edit_rev,c.thumb_rev,json_extract(c.signals,'$.score') AS score,s.name AS streamer,(SELECT json_group_array(json_array(p.account_id,p.state,p.round,p.platform,p.views)) FROM posts p WHERE p.clip_id=c.id) AS posts_json FROM clips c LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner";
 // Each streamer's view profile (streamers.learned.views, lib/insights.mjs), by streamer id, for the score below.
 type ViewProfile={median:number;platforms:Record<string,number>;reasons:Record<string,{lift:number;n:number}>};
 const viewProfiles=(rows:Record<string,unknown>[])=>new Map(rows.map(r=>[String(r.id),(parse(r.learned as string|null) as {views?:ViewProfile}|null)?.views] as const).filter((e):e is readonly [string,ViewProfile]=>!!e[1]));
@@ -148,11 +148,18 @@ const qualityWarnings=(raw:unknown)=>{
   return layoutWarnings({W,H},{hook:title,captions:caption},{top:120,right:110,bottom:300});
  }catch{return [];}
 };
-const clipRowWith=(profiles:Map<string,ViewProfile>)=>({measured,edit_json,...x}:Record<string,unknown>)=>{
+// A clip's posts ([account, state, round, platform, views]) as the gallery wants them: each account's latest round's
+// state (targets), and the views of every published post that has them (measured, for the score).
+const clipPosts=(raw:unknown)=>{
+ const rows=(parse(raw as string|null) as [string,string,number,string,number|null][]|null)??[],latest:Record<string,number>={},targets:Record<string,string>={},measured:[string,number][]=[];
+ for(const [account,state,round,platform,views] of rows){if(!(account in latest)||round>latest[account]){latest[account]=round;targets[account]=state;}if(state==="published"&&views!==null)measured.push([platform,views]);}
+ return {targets,measured};
+};
+const clipRowWith=(profiles:Map<string,ViewProfile>)=>({posts_json,edit_json,...x}:Record<string,unknown>)=>{
  const reason=x.reason as string|null,base=typeof x.score==="number"?x.score:viralityScore({reason});
- const profile=profiles.get(String(x.streamer_id)),posted=(parse(measured as string|null) as [string,number][]|null)??[];
+ const {targets,measured:posted}=clipPosts(posts_json),profile=profiles.get(String(x.streamer_id));
  const learned=profile?learnedScore(base,{reason,reasonLift:reason?profile.reasons?.[reason]:undefined,ratios:posted.map(([platform,views])=>viewRatio(views,platform,profile))}):{score:base,why:null};
- return {...x,score:learned.score,scoreWhy:learned.why,evidence:parse(x.evidence as string|null)??[],quality:parse(x.quality as string|null),qualityWarnings:qualityWarnings(edit_json),targets:parse(x.targets as string|null)??{},captions:!!x.captions,stored:!!x.stored,editable:!!x.editable,legacy:!!x.legacy,source_stored:!!x.source_stored};
+ return {...x,score:learned.score,scoreWhy:learned.why,evidence:parse(x.evidence as string|null)??[],quality:parse(x.quality as string|null),qualityWarnings:qualityWarnings(edit_json),targets,captions:!!x.captions,stored:!!x.stored,editable:!!x.editable,legacy:!!x.legacy,source_stored:!!x.source_stored};
 };
 export async function GET(request:Request){
  const user=await currentUser();if(!user)return Response.json({error:"Sign in to open your dashboard.",signIn:signInPath()},{status:401});

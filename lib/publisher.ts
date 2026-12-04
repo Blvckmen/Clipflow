@@ -182,7 +182,10 @@ async function runAccount(env: Env, adapter: Adapter, account: AccountRow, now: 
   const since = new Date(now - 24 * 3600_000).toISOString(), options = readOptions(account.options);
   const ownLimit = options.dailyLimit ?? account.daily_limit ?? 5, tiktokCap = account.platform === "tiktok" && TIKTOK_DAILY < ownLimit;
   const cap = tiktokCap ? TIKTOK_DAILY : ownLimit;
-  const sentToday = options.whenFull === "review" ? (await db.prepare("SELECT count(*) AS n FROM " + LAST_DAY).bind(account.id, since, account.id, since).first<{ n: number }>())?.n ?? 0 : 0;
+  // Most minutes no clip of this owner is flagged (queue_check, below): then there's nothing to queue, and neither the
+  // day's count nor the insert is run. (The flagged clips are few, read through the partial index.)
+  const flagged = await db.prepare("SELECT 1 FROM clips INDEXED BY clips_queue_check WHERE queue_check IS NOT NULL AND owner=? LIMIT 1").bind(account.owner).first();
+  const sentToday = flagged && options.whenFull === "review" ? (await db.prepare("SELECT count(*) AS n FROM " + LAST_DAY).bind(account.id, since, account.id, since).first<{ n: number }>())?.n ?? 0 : 0;
   const full = options.whenFull === "review" && sentToday >= cap;
   const fullNote = heldNote(tiktokCap ? "TikTok's " + TIKTOK_DAILY + " posts a day were used up" : "this account's daily limit of " + ownLimit + " was reached");
 
@@ -190,7 +193,7 @@ async function runAccount(env: Env, adapter: Adapter, account: AccountRow, now: 
   // was connected and the streamer was linked to it — never the old backlog. Clips waiting for a re-render wait.
   // Only clips flagged since the last run (queue_check, set by triggers when a clip arrives, is approved, uploaded or
   // re-rendered) are looked at, through a partial index, so this every-minute step reads a handful of rows.
-  await db.prepare(`INSERT OR IGNORE INTO posts (id,owner,clip_id,platform,account_id,state,error,next_attempt_at,created_at,updated_at)
+  if (flagged) await db.prepare(`INSERT OR IGNORE INTO posts (id,owner,clip_id,platform,account_id,state,error,next_attempt_at,created_at,updated_at)
     SELECT lower(hex(randomblob(16))),c.owner,c.id,?,?,?,?,?,?,? FROM clips c INDEXED BY clips_queue_check
     JOIN streamer_accounts sa ON sa.streamer_id=c.streamer_id AND sa.account_id=?
     WHERE c.queue_check IS NOT NULL AND c.owner=? AND c.review='approved' AND c.file_key IS NOT NULL AND coalesce(c.render_state,'')!='queued'
