@@ -1344,3 +1344,9 @@ button.account-streamers{max-width:none;justify-self:start}
 .first-run-extra>div{flex:1;min-width:0}
 .first-run-extra.done{opacity:.6}
 @media(max-width:640px){.first-run{padding:20px}.first-run-steps li,.first-run-extra{flex-wrap:wrap}.first-run-steps li .primary{width:100%}}
+/* The review player's facts under the video (app/workspace.tsx): why the clip was picked, its quality check, where it posts. */
+.review-facts{display:flex;flex-direction:column;gap:6px;margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#0f1317}
+.review-fact{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:#b9c4d0}
+.review-fact.amber{color:#d9bd80}
+.review-fact.bad{color:#f1bdc0}
+.review-facts .moment-feedback{margin-top:4px}
