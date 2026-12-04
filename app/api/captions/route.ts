@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     const row = await database().prepare(CLIP_FACTS_SQL + " WHERE c.id=? AND c.owner=?").bind(input.clipId, user.userId).first<CaptionRow>();
     if (!row) return Response.json({ error: "Clip not found." }, { status: 404 });
     const facts = factsFromRow(row), text = spokenText(facts.words, facts.trim);
-    if (!text) return Response.json({ error: "This clip has no transcript in its saved trim. Enable Transcribe clips for new recordings, or choose Enter text to write a description." }, { status: 409 });
+    if (!text) return Response.json({ error: "This clip has no transcript in its saved trim, so there's nothing to suggest from. Type your own post text, or add subtitles to the clip first." }, { status: 409 });
     context = { text, streamer: facts.streamer };
   }
   try { return Response.json(generateSocialCaptions({}, input, context), { headers: { "Cache-Control": "no-store" } }); }

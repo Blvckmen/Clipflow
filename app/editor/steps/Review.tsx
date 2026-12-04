@@ -1,12 +1,14 @@
 "use client";
-// Step 4, Review & post: the finished video as it will be posted, approving it, the post text, and the saved
-// versions of this clip's edit.
+// Step 4, Review & post: the finished video as it will be posted, approving it, the post text (with three suggested
+// drafts from the transcript, which used to be the separate post text writer page), and the saved versions of this
+// clip's edit.
 import { useEffect, useState } from "react";
-import { Check, Copy, History, Loader2, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Check, Copy, History, Loader2, ThumbsDown, ThumbsUp, WandSparkles } from "lucide-react";
 import { readJson } from "../../../lib/read-json.mjs";
 import type { Bundle, Edit } from "../types";
 
 type Version = { rev: number; createdAt: string; label: string };
+const PLATFORMS = ["TikTok", "Instagram", "YouTube", "Facebook", "X"], TONES = ["Casual", "Funny", "Bold", "Inspirational", "Professional"], LENGTHS = ["Short", "Medium", "Long"];
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function Review({ bundle, dirty, onRestore, saveStyle, setSaveStyle, onCopy, copying }: {
@@ -17,6 +19,9 @@ export function Review({ bundle, dirty, onRestore, saveStyle, setSaveStyle, onCo
   const [review, setReview] = useState(bundle.review ?? "pending"), [busy, setBusy] = useState(""), [note, setNote] = useState("");
   const [postText, setPostText] = useState(bundle.caption.text ?? ""), [captionSource, setCaptionSource] = useState(bundle.caption.source), [captionNote, setCaptionNote] = useState(bundle.caption.error ? "Last attempt failed: " + bundle.caption.error : "");
   const [versions, setVersions] = useState<Version[] | null>(null);
+  // Suggested drafts (POST /api/captions, written by local code from the saved transcript and trim).
+  const [ideaOpts, setIdeaOpts] = useState({ platform: "TikTok", tone: "Casual", length: "Short", emojis: true, hashtags: true });
+  const [ideas, setIdeas] = useState<{ captions: string[]; limit: number } | null>(null);
   useEffect(() => {
     let live = true;
     fetch("/api/clips/" + bundle.id + "/versions").then(r => readJson<{ versions?: Version[] }>(r)).then(b => { if (live) setVersions(b.versions ?? []); }).catch(() => { if (live) setVersions([]); });
@@ -42,6 +47,16 @@ export function Review({ bundle, dirty, onRestore, saveStyle, setSaveStyle, onCo
       if (!response.ok) throw new Error(result.error);
       setPostText(result.text ?? ""); setCaptionSource(result.source); setCaptionNote(result.message);
     } catch (e) { setCaptionNote(e instanceof Error ? e.message : "Couldn't save the post text."); } finally { setBusy(""); }
+  };
+  const suggest = async () => {
+    setBusy("ideas"); setCaptionNote("");
+    try {
+      const response = await fetch("/api/captions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clipId: bundle.id, ...ideaOpts }), signal: AbortSignal.timeout(60_000) });
+      const result = await readJson<{ error?: string; captions?: string[]; limit?: number }>(response);
+      if (!response.ok || !result.captions) throw new Error(result.error || "Couldn't suggest post text.");
+      setIdeas({ captions: result.captions, limit: result.limit ?? 2200 });
+    } catch (e) { setIdeas(null); setCaptionNote(e instanceof Error && e.name === "TimeoutError" ? "Suggesting took too long. Please try again." : e instanceof Error ? e.message : "Couldn't suggest post text."); }
+    finally { setBusy(""); }
   };
   const open = async (rev: number) => {
     setBusy("v" + rev); setNote("");
@@ -70,6 +85,21 @@ export function Review({ bundle, dirty, onRestore, saveStyle, setSaveStyle, onCo
     <div className="caption-actions"><span className="muted">{postText.length} / 2200 · the first line is the YouTube title</span>
       <button className="primary" disabled={!!busy} onClick={() => void saveCaption()}>{busy === "caption" ? <Loader2 className="spin" size={15} /> : <Check size={15} />}Save post text</button></div>
     {captionNote && <p className="hint" role="status">{captionNote}</p>}
+    <div className="post-ideas">
+      <div className="post-ideas-bar">
+        <select aria-label="Platform" value={ideaOpts.platform} onChange={e => setIdeaOpts({ ...ideaOpts, platform: e.target.value })}>{PLATFORMS.map(x => <option key={x}>{x}</option>)}</select>
+        <select aria-label="Tone" value={ideaOpts.tone} onChange={e => setIdeaOpts({ ...ideaOpts, tone: e.target.value })}>{TONES.map(x => <option key={x}>{x}</option>)}</select>
+        <select aria-label="Length" value={ideaOpts.length} onChange={e => setIdeaOpts({ ...ideaOpts, length: e.target.value })}>{LENGTHS.map(x => <option key={x}>{x}</option>)}</select>
+        <label className="editor-check"><input type="checkbox" checked={ideaOpts.hashtags} onChange={e => setIdeaOpts({ ...ideaOpts, hashtags: e.target.checked })} />Hashtags</label>
+        <label className="editor-check"><input type="checkbox" checked={ideaOpts.emojis} onChange={e => setIdeaOpts({ ...ideaOpts, emojis: e.target.checked })} />Emoji</label>
+        <button type="button" className="secondary" disabled={!!busy} title={dirty ? "Suggestions use the last saved trim and transcript" : undefined} onClick={() => void suggest()}>{busy === "ideas" ? <Loader2 className="spin" size={15} /> : <WandSparkles size={15} />}Suggest post text</button>
+      </div>
+      {ideas && <ol className="post-ideas-list" aria-label="Suggested post text">{ideas.captions.map((text, i) => {
+        const long = Array.from(text).length > ideas.limit;
+        return <li key={i}><p>{text}</p><span className="muted">{Array.from(text).length} / {ideas.limit}{long ? " · too long for " + ideaOpts.platform : ""}</span>
+          <button type="button" className="text-button" disabled={!!busy} onClick={() => { setPostText(text); setCaptionNote("Draft " + (i + 1) + " is in the box above. Edit it, then Save post text."); }}>Use this</button></li>;
+      })}</ol>}
+    </div>
     <div className="versions">
       <h3><History size={15} />Versions</h3>
       {versions === null ? <p className="muted">Loading…</p> : versions.length === 0 ? <p className="muted">Each save is kept here.</p>

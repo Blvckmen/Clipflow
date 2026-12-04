@@ -3,9 +3,9 @@
 // in. Signing in goes to `signIn`, the link the server gives a signed-out visitor (one provider's start, or the chooser
 // when more than one is set up), so this page never decides which providers exist. The artwork is decorative and
 // hidden from screen readers; nothing moves.
-import { ArrowUpRight, Captions, Radio, Scissors, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Radio, Scissors, ShieldCheck } from "lucide-react";
 
-export function Landing({ signIn, error, onTry }: { signIn: string; error?: string; onTry: () => void }) {
+export function Landing({ signIn, error }: { signIn: string; error?: string }) {
   return <div className="lp">
     <a className="lp-skip" href="#lp-main">Skip to main content</a>
     <header className="lp-header">
@@ -20,9 +20,7 @@ export function Landing({ signIn, error, onTry }: { signIn: string; error?: stri
           <p className="lp-lead">Clipflow watches your streams, finds the moments that matter and turns them into vertical clips. Shape each one your way, then post it or keep it.</p>
           {error && <p className="lp-error" role="alert">Sign-in didn&apos;t work: {error}. Please try again.</p>}
           <div className="lp-actions">
-            <a className="primary lp-cta" href={signIn} target="_top">Open your workspace <ArrowUpRight size={17} aria-hidden /></a>
-            <button type="button" className="secondary" onClick={onTry}><Captions size={16} aria-hidden />Try the caption generator</button>
-          </div>
+            <a className="primary lp-cta" href={signIn} target="_top">Open your workspace <ArrowUpRight size={17} aria-hidden /></a>          </div>
           <p className="lp-note"><ShieldCheck size={14} aria-hidden />Your workspace is private. Nothing posts unless you say so.</p>
         </div>
         <Process />
