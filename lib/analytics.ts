@@ -25,9 +25,12 @@ export async function syncAnalytics(env: Env, now = Date.now()) {
   const scanned = await db.prepare("SELECT at FROM sync_state WHERE key='analytics:scan'").first<{ at: string }>();
   if (scanned && now - Date.parse(scanned.at) < SCAN_MS && now >= Date.parse(scanned.at)) return;
   await db.prepare("INSERT INTO sync_state (key,at,note) VALUES ('analytics:scan',?,NULL) ON CONFLICT(key) DO UPDATE SET at=excluded.at").bind(new Date(now).toISOString()).run();
-  // Only workspaces that have something published through Zernio.
-  const { results: owners } = await db.prepare("SELECT DISTINCT a.owner FROM accounts a WHERE a.provider='zernio' AND EXISTS (SELECT 1 FROM posts p WHERE p.owner=a.owner AND p.state='published')").all<{ owner: string }>();
+  // Only workspaces that have something published through Zernio. The LIMIT 1 subquery stops at the first published
+  // post; the EXISTS form this replaced walked every published post per account (about 33k rows a run, over half of
+  // all D1 reads, which pushed the site past D1's daily read allowance).
+  const { results: owners } = await db.prepare("SELECT o.owner FROM (SELECT DISTINCT owner FROM accounts WHERE provider='zernio') o WHERE (SELECT 1 FROM posts p WHERE p.owner=o.owner AND p.state='published' LIMIT 1) IS NOT NULL").all<{ owner: string }>();
   for (const { owner } of owners) {
+    let measured = false;
     for (const connection of await readers(env, db, owner).catch(() => [] as Connection[])) {
       const key = "analytics:" + owner + ":" + (connection.keyId ?? "site");
       const last = await db.prepare("SELECT at,note FROM sync_state WHERE key=?").bind(key).first<{ at: string; note: string | null }>();
@@ -53,14 +56,22 @@ export async function syncAnalytics(env: Env, now = Date.now()) {
           if (page >= pages) break;
         }
         for (let i = 0; i < updates.length; i += 50) await db.batch(updates.slice(i, i + 50));
-        // New numbers: relearn what works for each streamer (behind the scan gate above, so at most hourly).
-        if (updates.length) await learnFromViews(db, owner).catch(error => console.error("Learning from views failed", owner, error));
+        if (updates.length) measured = true;
       } catch (error) {
         // A plan without analytics (older Zernio plans need an add-on): try again tomorrow, not every hour.
         if (error instanceof ZernioError && (error.code === "analytics_addon_required" || error.status === 403)) note = "no-access";
         else { console.error("Analytics sync failed", key, error); note = "error"; }
       }
       await db.prepare("INSERT INTO sync_state (key,at,note) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET at=excluded.at,note=excluded.note").bind(key, new Date(now).toISOString(), note).run();
+    }
+    // New numbers: relearn what works for each streamer, once per workspace an hour at most. Its connections sync at
+    // different times, so relearning after each one ran it at nearly every scan.
+    if (measured) {
+      const learnKey = "learn:" + owner, learned = await db.prepare("SELECT at FROM sync_state WHERE key=?").bind(learnKey).first<{ at: string }>();
+      if (!learned || now - Date.parse(learned.at) >= EVERY_MS || now < Date.parse(learned.at)) {
+        await learnFromViews(db, owner).catch(error => console.error("Learning from views failed", owner, error));
+        await db.prepare("INSERT INTO sync_state (key,at,note) VALUES (?,?,NULL) ON CONFLICT(key) DO UPDATE SET at=excluded.at").bind(learnKey, new Date(now).toISOString()).run();
+      }
     }
   }
 }
