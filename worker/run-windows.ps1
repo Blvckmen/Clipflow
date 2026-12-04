@@ -10,14 +10,27 @@ New-Item -ItemType Directory -Force $data | Out-Null
 
 function Write-Log($text) { Add-Content -Path $log -Value ("{0:yyyy-MM-dd HH:mm:ss} [launcher] {1}" -f (Get-Date), $text) }
 
-# Settings from worker\.env; values already set in the environment win.
+# Settings from worker\.env; values already set in the environment when the launcher started win. Read again before
+# every start (Read-WorkerEnv in the loop below), so a restart from the dashboard picks up an edited worker\.env: a
+# changed value is updated, and one deleted from the file is cleared.
 $envFile = Join-Path $here ".env"
 if (-not (Test-Path $envFile)) { Write-Log "worker\.env is missing; create it with CLIPFLOW_URL and CLIPFLOW_TOKEN."; exit 1 }
-foreach ($line in Get-Content $envFile) {
-  if ($line -match '^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$' -and $line -notmatch '^\s*#') {
-    if (-not [Environment]::GetEnvironmentVariable($Matches[1])) { [Environment]::SetEnvironmentVariable($Matches[1], ($Matches[2] -replace '^([''"])(.*)\1$', '$2')) }
+$outside = @{}
+foreach ($v in [Environment]::GetEnvironmentVariables().Keys) { $outside[$v] = $true }
+$fromFile = @{}
+function Read-WorkerEnv {
+  if (-not (Test-Path $envFile)) { return }
+  $now = @{}
+  foreach ($line in Get-Content $envFile) {
+    if ($line -match '^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$' -and $line -notmatch '^\s*#' -and -not $outside.ContainsKey($Matches[1])) {
+      $now[$Matches[1]] = $Matches[2] -replace '^([''"])(.*)\1$', '$2'
+    }
   }
+  foreach ($k in @($script:fromFile.Keys)) { if (-not $now.ContainsKey($k)) { [Environment]::SetEnvironmentVariable($k, $null) } }
+  foreach ($k in $now.Keys) { [Environment]::SetEnvironmentVariable($k, $now[$k]) }
+  $script:fromFile = $now
 }
+Read-WorkerEnv
 
 # Windows defaults: the real Python is "py" (python.exe is usually the Store alias), and streamlink
 # lives in the Python Scripts folder, which is often not on PATH.
@@ -50,6 +63,7 @@ function Undo-Update {
 while ($true) {
   # Keep the log under ~10 MB by rolling it over once.
   if ((Test-Path $log) -and (Get-Item $log).Length -gt 10MB) { Move-Item -Force $log "$log.1" }
+  Read-WorkerEnv
   Write-Log "starting worker against $env:CLIPFLOW_URL"
   $started = Get-Date
   & $node (Join-Path $here "main.mjs") *>> $log
