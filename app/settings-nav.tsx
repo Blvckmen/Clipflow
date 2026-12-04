@@ -42,3 +42,13 @@ export function SettingsNav({ tab, onTab, tabs, linkTwitch = false }: { tab: Set
 }
 
 export function scopeOf(tab: SettingsTab) { return SETTINGS_TABS.find(t => t.id === tab)?.scope ?? ""; }
+
+// The less-used settings of a category, folded away under "More settings" so the common choices come first. `changed`
+// counts the ones not at their default, so a setting that was changed is never hidden without a hint. The body is a
+// group-body too, so its rows look like the ones above.
+export function MoreSettings({ changed, children }: { changed: number; children: React.ReactNode }) {
+  return <details className="settings-more">
+    <summary>More settings{changed > 0 && <span className="settings-changed"> · {changed} changed</span>}</summary>
+    <div className="group-body settings-more-body">{children}</div>
+  </details>;
+}

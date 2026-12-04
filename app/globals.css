@@ -1163,6 +1163,10 @@ button.account-streamers{max-width:none;justify-self:start}
 .settings-main .group-body>label:not(.check-row):not(:has(input[type=range])):not(:has(textarea)):not(:has(.input-suffix))>button{grid-column:2;grid-row:1 / span 2;width:220px;max-width:100%;margin:0}
 .settings-main .group-body>label:not(.check-row)>input[type=number]{width:110px}
 .settings-main .group-body>label:not(.check-row)>small{grid-column:1}
+/* "More settings" (MoreSettings in app/settings-nav.tsx): the folded rows keep the look of the rows above. */
+.settings-main .settings-group .settings-more-body{padding:0}
+.settings-main .settings-group .settings-more-body>*:first-child{border-top:1px solid var(--border)}
+.settings-more .settings-changed{color:var(--lime);font-size:13px}
 /* On/off settings as switches on the right. */
 .settings-main .check-row{display:grid!important;grid-template-columns:minmax(0,1fr) auto;column-gap:18px;align-items:center;cursor:pointer}
 .settings-main .check-row>span{grid-column:1;grid-row:1;font-size:14px;font-weight:500}
