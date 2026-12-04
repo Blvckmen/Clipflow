@@ -12,9 +12,10 @@ const ago = (iso: string) => {
 };
 const plural = (n: number, one: string, many = one + "s") => n + " " + (n === 1 ? one : many);
 
-export function HomeHero({ name, loaded, clips, more, channels, live, onOpen, onView }: {
+// onReview starts reviewing the clips that are waiting (the phone feed, or the player on a computer).
+export function HomeHero({ name, loaded, clips, more, channels, live, onOpen, onView, onReview }: {
   name: string | null; loaded: boolean; clips: HomeClip[]; more: boolean; channels: number; live: number;
-  onOpen: (clip: HomeClip) => void; onView: (view: string) => void;
+  onOpen: (clip: HomeClip) => void; onView: (view: string) => void; onReview: () => void;
 }) {
   const pending = clips.filter(c => c.review === "pending"), approved = clips.filter(c => c.review === "approved").length;
   const picks = [...pending, ...clips.filter(c => c.review !== "pending")].slice(0, 3);
@@ -35,7 +36,7 @@ export function HomeHero({ name, loaded, clips, more, channels, live, onOpen, on
         <div><dt>Channels</dt><dd>{loaded ? channels : "—"}{live > 0 && <small className="home-live"><Radio size={11} aria-hidden />{live} live</small>}</dd></div>
       </dl>
       <div className="home-links">
-        <button type="button" className="primary" onClick={() => onView("Clip library")}><Film size={16} aria-hidden />{pending.length ? "Review clips" : "Open the library"}</button>
+        <button type="button" className="primary" onClick={() => pending.length ? onReview() : onView("Clip library")}><Film size={16} aria-hidden />{pending.length ? "Review clips" : "Open the library"}</button>
         <button type="button" className="secondary" onClick={() => onView("Recordings")}>Recordings</button>
         <button type="button" className="text-button" onClick={() => onView("Settings")}><Settings2 size={15} aria-hidden />Settings</button>
       </div>

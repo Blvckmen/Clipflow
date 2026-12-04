@@ -1324,3 +1324,23 @@ button.account-streamers{max-width:none;justify-self:start}
 .settings-main>.background-library,.settings-main>.split-settings{margin-top:0}
 /* The Queue's List / Week switch, in the page heading (app/workspace.tsx). */
 .heading-actions .view-switch button{padding:7px 16px}
+/* Home for a brand-new workspace (app/first-run.tsx): the steps to a first clip, the next one picked out. */
+.first-run{max-width:760px;padding:28px;margin-bottom:22px;border:1px solid var(--border);border-radius:20px;background:radial-gradient(700px 300px at 100% 0,#1a2313 0,transparent 70%),var(--panel)}
+.first-run h1{margin:0;font-size:clamp(30px,4vw,48px);line-height:1;letter-spacing:-.035em;font-weight:800}
+.first-run h1 em{font-style:normal;color:var(--lime)}
+.first-run-lead{margin:12px 0 18px;color:#c2cbd6;font-size:16px}
+.first-run-progress{height:6px;border-radius:99px;background:#2a333e;overflow:hidden;margin-bottom:6px}
+.first-run-progress span{display:block;height:100%;background:var(--lime);transition:width .3s}
+.first-run-steps{list-style:none;margin:18px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.first-run-steps li{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--border);border-radius:10px;background:#0f1317}
+.first-run-steps li>div{flex:1;min-width:0}
+.first-run-steps li b,.first-run-extra b{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600}
+.first-run-steps li small,.first-run-extra small{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
+.first-run-steps li.next{border-color:#4d6b35;background:#141c12}
+.first-run-steps li.done{opacity:.6}
+.first-run-steps li.done .step-mark{background:var(--lime);border-color:var(--lime);color:#11180c}
+.first-run-steps .text-button{color:var(--lime);font-size:13px;white-space:nowrap}
+.first-run-extra{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)}
+.first-run-extra>div{flex:1;min-width:0}
+.first-run-extra.done{opacity:.6}
+@media(max-width:640px){.first-run{padding:20px}.first-run-steps li,.first-run-extra{flex-wrap:wrap}.first-run-steps li .primary{width:100%}}
