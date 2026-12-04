@@ -6,6 +6,7 @@ import { AlertTriangle, Eye, EyeOff, Maximize2, Pause, Play, Repeat, Volume2, Vo
 import { HOOK_FADE_MS, HOOK_OUTLINE, HOOK_X, HOOK_Y, MULTI, activeCue, hookLines, multiAreas, multiPlacements, camAreas, canvas as frameSize, facecamPlacement, hookLook, hookOutlineColor, hookPlacement, layout, splitAreas, stacks, zoomAt } from "../../worker/edit.mjs";
 import { drawCam, drawChat, drawGameUi, drawMulti, drawText, pop } from "./draw";
 import { layoutWarnings } from "./warnings.mjs";
+import { SPLIT_TOP, cornerBox } from "../../worker/reaction-edit.mjs";
 import { clamp, fmt, setMedia, type Box, type Bundle, type Change, type ClipTimeline, type Edit, type Frame } from "./types";
 
 type Cue = { start: number; end: number; words: { t: string; s: number; k?: boolean }[] };
@@ -18,6 +19,47 @@ const SPEEDS = [0.5, 1, 1.5, 2];
 // The opening title: each line (hookLines: its own colour and size when it has one) under the one before, popping in,
 // fading in and out (HOOK_FADE_MS at each end of hook.seconds) or still, as hook.anim says. While it's being placed it
 // shows plainly. Returns the box around all its lines.
+// A reaction take on the finished picture (edit.reaction), the way worker/reaction-edit.mjs reactionGraph lays it over
+// the render: a corner circle or rounded box, or the clip shrunk into the top over a blurred fill of itself with the take
+// filling the bottom. `scratch` holds a copy of the frame for the split. Voice only draws nothing.
+function drawReaction(ctx: CanvasRenderingContext2D, e: Edit, take: HTMLVideoElement | null, showing: boolean, scratch: HTMLCanvasElement) {
+  const r = e.reaction, { W, H } = frameSize(e.frame);
+  if (!r || r.layout === "voice") return;
+  const face = take && showing && take.readyState >= 2 && take.videoWidth > 0 ? take : null;
+  // The take's picture covering a w x h box at (x, y), mirrored like a selfie when asked.
+  const cover = (x: number, y: number, w: number, h: number) => {
+    if (!face) return;
+    const s = Math.max(w / face.videoWidth, h / face.videoHeight), dw = face.videoWidth * s, dh = face.videoHeight * s;
+    ctx.save();
+    if (r.mirror) { ctx.translate(x * 2 + w, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(face, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    ctx.restore();
+  };
+  if (r.layout === "corner") {
+    if (!face) return;
+    const { side, x, y } = cornerBox(r, W, H), c = Math.round(side * 0.12);
+    ctx.save(); ctx.beginPath();
+    if (r.shape === "circle") ctx.arc(x + side / 2, y + side / 2, side / 2 - 1, 0, Math.PI * 2);
+    else ctx.roundRect(x, y, side, side, c);
+    ctx.clip(); cover(x, y, side, side); ctx.restore();
+    return;
+  }
+  const top = Math.round((H * SPLIT_TOP) / 2) * 2, fw = Math.round(W * top / H);
+  if (scratch.width !== W || scratch.height !== H) { scratch.width = W; scratch.height = H; }
+  const s = scratch.getContext("2d");
+  if (!s) return;
+  s.clearRect(0, 0, W, H); s.drawImage(ctx.canvas, 0, 0);
+  ctx.save();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, top); ctx.clip();
+  const fill = 1.04; // the whole frame covers the top's width already; a little more hides the blur's soft edges
+  ctx.filter = "blur(18px)"; ctx.drawImage(scratch, (W - W * fill) / 2, (top - H * fill) / 2, W * fill, H * fill); ctx.filter = "none";
+  ctx.drawImage(scratch, (W - fw) / 2, 0, fw, top);
+  ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, H - top); ctx.clip(); cover(0, top, W, H - top); ctx.restore();
+  ctx.restore();
+}
+
 function drawHook(ctx: CanvasRenderingContext2D, e: Edit, out: number, placing: boolean): Box {
   const hp = hookPlacement(e), hl = hookLook(e), anim = e.hook.anim ?? "pop", fade = HOOK_FADE_MS / 1000;
   const look = { font: hl.font, bold: hl.bold, italic: hl.italic, shadow: hl.shadow, align: hl.align };
@@ -40,6 +82,8 @@ export function Stage({ bundle, edit, editRef, change, video, cues, chat, tl, pl
   cues: Cue[]; chat: ChatWindow[]; tl: Timeline | null; placing: boolean; bgPreview: string | null; bgIsImage: boolean; hasBackgrounds: boolean; onTime: (t: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), phone = useRef<HTMLDivElement>(null), bgImage = useRef<HTMLImageElement>(null), bgVideo = useRef<HTMLVideoElement>(null);
+  // The reaction take (edit.reaction) and a scratch canvas for its split layout.
+  const takeVideo = useRef<HTMLVideoElement>(null), scratch = useRef<HTMLCanvasElement | null>(null);
   const [playing, setPlaying] = useState(false), [time, setTime] = useState(0), [safe, setSafe] = useState(true), [loop, setLoop] = useState(true);
   const [speed, setSpeed] = useState(1), [muted, setMuted] = useState(false), [warnings, setWarnings] = useState<string[]>([]);
   // What the draw loop reads (it runs outside React's render).
@@ -145,6 +189,20 @@ export function Stage({ bundle, edit, editRef, change, video, cues, chat, tl, pl
       if (hookBox.current && placing) { const b = hookBox.current; ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = "#bcfa76"; ctx.strokeRect(b.left - 16, b.top - 8, b.right - b.left + 32, b.bottom - b.top + 16); ctx.restore(); }
       if (e.progress.on) { ctx.fillStyle = e.progress.color; ctx.fillRect(0, H - 10, W * clamp(out / clipLen, 0, 1), 10); }
       ctx.restore();
+      // A reaction take, kept in step with the finished clip's time (it starts at reaction.offset), with its sound
+      // over the clip's turned down to clipVolume while it plays.
+      const r = e.reaction, tk = takeVideo.current, at = r ? out - r.offset : -1;
+      const showing = !!r && !!tk && at >= 0 && (!Number.isFinite(tk.duration) || at < tk.duration);
+      if (tk && r) {
+        if (!showing || v.paused) { if (!tk.paused) tk.pause(); }
+        else if (tk.paused) void tk.play().catch(() => {});
+        if (showing && Math.abs(tk.currentTime - at) > (v.paused ? 0.05 : 0.35)) tk.currentTime = at;
+        tk.playbackRate = v.playbackRate;
+        tk.muted = v.muted || r.volume <= 0;
+        tk.volume = clamp(r.volume, 0, 1);
+      }
+      v.volume = r && r.volume > 0 && showing ? clamp(r.clipVolume, 0, 1) : 1;
+      if (r) drawReaction(ctx, e, tk, showing, scratch.current ??= document.createElement("canvas"));
       // Warnings: from the last place each text was drawn, kept while it's off screen between lines; dropped when the
       // text is turned off or its look changes.
       const key = JSON.stringify([e.frame.aspect, c.on, c.y, c.size, c.words, c.align, e.hook.text, e.hook.on, e.hook.x, e.hook.y, e.hook.size, e.hook.align]);
@@ -201,6 +259,7 @@ export function Stage({ bundle, edit, editRef, change, video, cues, chat, tl, pl
     {warnings.length > 0 && <div className="stage-warnings" role="status">{warnings.map(w => <span key={w}><AlertTriangle size={13} />{w}</span>)}</div>}
     {edit.frame.mode === "split" && bgPreview && bgIsImage && <img ref={bgImage} key={bgPreview} src={"/api/backgrounds/" + bgPreview + "/file"} alt="" hidden />}
     {edit.frame.mode === "split" && bgPreview && !bgIsImage && <video ref={bgVideo} className="editor-video" key={bgPreview} src={bgPreview.startsWith("clip:") ? "/api/clips/" + bgPreview.slice(5) + "/source" : "/api/backgrounds/" + bgPreview + "/file"} muted loop playsInline preload="auto" />}
+    {edit.reaction && <video ref={takeVideo} className="editor-video" key={edit.reaction.take} src={"/api/team/takes/" + edit.reaction.take} playsInline preload="auto" />}
     <video ref={video} className="editor-video" src={bundle.sourceStored ? "/api/clips/" + bundle.id + "/source" : undefined} playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={e => { e.currentTarget.currentTime = edit.trim.start; e.currentTarget.playbackRate = speed; }} />
     <div className="stage-controls">
       <button className="icon-button play" aria-label={playing ? "Pause" : "Play"} title="Play / pause (space)" onClick={toggle}>{playing ? <Pause size={18} /> : <Play size={18} />}</button>

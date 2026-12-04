@@ -1,6 +1,7 @@
 "use client";
 // Extras → Reaction: the team's reactions and notes on this clip (team review), and a reaction take laid over it
-// (edit.reaction, worker/reaction-edit.mjs). The preview doesn't draw the take; the worker adds it when it renders.
+// (edit.reaction, worker/reaction-edit.mjs). The preview draws and plays the take (Stage.tsx drawReaction); the worker
+// burns it in when it renders.
 import { useCallback, useEffect, useState } from "react";
 import { Mic, Video } from "lucide-react";
 import { REACTION_DEFAULT, REACTION_SIZE } from "../../../worker/reaction-edit.mjs";
@@ -38,7 +39,7 @@ export function ReactionPanel({ clipId, rev, edit, change, seek }: { clipId: str
     </div>
     <div className="wide reaction-panel">
       <strong>Reaction on the clip</strong>
-      <small>A take laid over the clip: someone&apos;s camera in a corner or under the clip, or just their voice. The preview doesn&apos;t show it; it&apos;s added when the clip renders.</small>
+      <small>A take laid over the clip: someone&apos;s camera in a corner or under the clip, or just their voice. The preview plays it in place, with its sound.</small>
       {takes === null ? <small>Loading takes…</small> : <div className="take-list" role="radiogroup" aria-label="Reaction take">
         <label className="take-choice"><input type="radio" name="take" checked={!current} onChange={() => set("take", null)} />None</label>
         {takes.map(t => <label key={t.id} className="take-choice"><input type="radio" name="take" checked={current?.take === t.id} onChange={() => set("take", { take: t.id })} />
