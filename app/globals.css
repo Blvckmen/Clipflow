@@ -1317,3 +1317,6 @@ button.account-streamers{max-width:none;justify-self:start}
 .montages-panel>summary>span{width:9px;height:9px;flex:0 0 auto;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
 .montages-panel[open]>summary>span{transform:rotate(225deg)}
 .montages-body>.panel{border:0;border-top:1px solid var(--border);border-radius:0;background:none;box-shadow:none;margin:0}
+/* Settings: the worker's connect and help buttons above This PC, and Discord alerts under Posting (moved from the Alerts & worker page). */
+.settings-worker-actions{margin-bottom:14px}
+.settings-main>.alerts-panel{margin-top:18px}

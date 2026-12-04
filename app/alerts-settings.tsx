@@ -4,7 +4,7 @@ import { Bell, Check, Loader2, Send, Trash2 } from "lucide-react";
 
 type Mutate = (body: unknown) => Promise<unknown>;
 
-// Settings → Alerts: a Discord webhook that gets "clips are waiting for your review" (lib/alerts.ts). The link is
+// Settings → Posting, under the settings form: a Discord webhook that gets "clips are waiting for your review" (lib/alerts.ts). The link is
 // stored encrypted and never shown again, so this only knows whether one is connected.
 export function AlertsSettings({ on, error, busy, mutate }: { on: boolean; error: string | null; busy: boolean; mutate: Mutate }) {
   const [url, setUrl] = useState(""), [editing, setEditing] = useState(false);
