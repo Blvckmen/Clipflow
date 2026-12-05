@@ -132,7 +132,7 @@ export async function learnFromViews(db: D1Database, owner: string) {
 // Everything the Analytics page shows for one workspace: what Clipflow did (clips captured, reviewed, posted) and,
 // where the platforms report it, how the posts did. Days are UTC dates, the last 14.
 // The summary kept for SUMMARY_MS per workspace (sync_state "analytics_summary:<owner>"). The Overview loads it every
-// five minutes while the dashboard is open and it reads the whole post and clip history (about 20k D1 rows), while
+// five minutes while the dashboard is open and it reads the whole post and clip history (about 4k D1 rows), while
 // views only change hourly. A failure to store it just means it's worked out again next time.
 const SUMMARY_MS = 15 * 60_000;
 export const summaryKey = (owner: string) => "analytics_summary:" + owner;
@@ -147,47 +147,65 @@ export async function cachedAnalyticsSummary(db: D1Database, owner: string, now 
   return summary;
 }
 
+type PublishedRow = {
+  id: string; clip_id: string; platform: string; permalink: string | null; published_at: string | null; views: number | null; likes: number | null; comments: number | null;
+  shares: number | null; saves: number | null; metrics_at: string | null; account_id: string; has_clip: number; streamer_id: string | null; reason: string | null;
+  duration: number | null; hook: number; framing: string | null; subtitles: number;
+};
 export async function analyticsSummary(db: D1Database, owner: string, now = Date.now()) {
   const since = new Date(now - 13 * 86400_000).toISOString().slice(0, 10);
-  const [totals, clips, top, streamers, accounts, postsDaily, clipsDaily, synced, measured] = await Promise.all([
-    db.prepare(`SELECT count(*) AS published, sum(views) AS views, sum(likes) AS likes, sum(comments) AS comments, sum(shares) AS shares, sum(saves) AS saves,
-      count(metrics_at) AS measured, max(metrics_at) AS metrics_at,
-      (SELECT count(*) FROM posts WHERE owner=?1 AND state='failed') AS failed, (SELECT count(*) FROM posts WHERE owner=?1 AND state IN ('queued','processing')) AS waiting
-      FROM posts WHERE owner=?1 AND state='published'`).bind(owner).first(),
-    db.prepare(`SELECT count(*) AS total, sum(review='approved') AS approved, sum(review='rejected') AS rejected, sum(review='pending') AS pending,
-      sum(reason='chat') AS chat, sum(reason='audio') AS audio FROM clips WHERE owner=?`).bind(owner).first(),
-    // The top 10 are picked before the joins, which otherwise ran for every published post (7.9k rows a load, 5.1k now).
-    db.prepare(`SELECT p.id,p.clip_id,p.platform,p.permalink,p.published_at,p.views,p.likes,p.comments,p.shares,p.saves,s.name AS streamer,a.username AS account
-      FROM (SELECT id,clip_id,platform,permalink,published_at,views,likes,comments,shares,saves,account_id FROM posts WHERE owner=? AND state='published'
-        ORDER BY coalesce(views,-1) DESC, published_at DESC LIMIT 10) p
-      LEFT JOIN clips c ON c.id=p.clip_id LEFT JOIN streamers s ON s.id=c.streamer_id LEFT JOIN accounts a ON a.id=p.account_id
-      ORDER BY coalesce(p.views,-1) DESC, p.published_at DESC`).bind(owner).all(),
-    db.prepare(`SELECT s.id,s.name,s.platform,s.learned,
-      (SELECT count(*) FROM clips c WHERE c.streamer_id=s.id) AS clips,
-      (SELECT count(*) FROM clips c WHERE c.streamer_id=s.id AND c.review='approved') AS approved,
-      (SELECT count(*) FROM clips c WHERE c.streamer_id=s.id AND c.reason='chat') AS chat,
-      (SELECT count(*) FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.streamer_id=s.id AND p.state='published') AS posts,
-      (SELECT sum(p.views) FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.streamer_id=s.id AND p.state='published') AS views,
-      (SELECT sum(p.likes) FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.streamer_id=s.id AND p.state='published') AS likes
-      FROM streamers s WHERE s.owner=? ORDER BY coalesce(views,0) DESC, clips DESC`).bind(owner).all(),
-    db.prepare(`SELECT a.id,a.platform,a.username,count(p.id) AS posts,sum(p.views) AS views,sum(p.likes) AS likes,sum(p.comments) AS comments,
-      (SELECT count(*) FROM posts f WHERE f.account_id=a.id AND f.state='failed') AS failed
-      FROM accounts a LEFT JOIN posts p ON p.account_id=a.id AND p.state='published' WHERE a.owner=? GROUP BY a.id ORDER BY coalesce(views,0) DESC, posts DESC`).bind(owner).all(),
-    db.prepare("SELECT substr(published_at,1,10) AS day,count(*) AS n FROM posts WHERE owner=? AND state='published' AND published_at>=? GROUP BY day").bind(owner, since).all<{ day: string; n: number }>(),
+  // The published posts are read once (one row each, plus their clip by primary key) and every total below is worked
+  // out from them here. Eight queries that each walked the post history read about 20-28k rows a summary.
+  const [published, clipRows, unpublished, streamerRows, accountRows, clipsDaily, synced] = await Promise.all([
+    db.prepare(`SELECT p.id,p.clip_id,p.platform,p.permalink,p.published_at,p.views,p.likes,p.comments,p.shares,p.saves,p.metrics_at,p.account_id,
+      c.id IS NOT NULL AS has_clip,c.streamer_id,c.reason,c.duration,(coalesce(json_extract(c.edit,'$.hook.text'),'')!='' AND coalesce(json_extract(c.edit,'$.hook.on'),1)!=0) AS hook,
+      coalesce(json_extract(c.edit,'$.frame.mode'),'unknown') AS framing,coalesce(json_extract(c.edit,'$.captions.on'),c.captions,0) AS subtitles
+      FROM posts p INDEXED BY posts_owner_state LEFT JOIN clips c ON c.id=p.clip_id WHERE p.owner=? AND p.state='published'`).bind(owner).all<PublishedRow>(),
+    db.prepare("SELECT streamer_id,count(*) AS n,sum(review='approved') AS approved,sum(review='rejected') AS rejected,sum(review='pending') AS pending,sum(reason='chat') AS chat,sum(reason='audio') AS audio FROM clips WHERE owner=? GROUP BY streamer_id")
+      .bind(owner).all<{ streamer_id: string; n: number; approved: number; rejected: number; pending: number; chat: number; audio: number }>(),
+    // Failed and waiting posts, through posts_owner_state.
+    db.prepare("SELECT account_id,state,count(*) AS n FROM posts WHERE owner=? AND state IN ('failed','queued','processing') GROUP BY account_id,state").bind(owner).all<{ account_id: string; state: string; n: number }>(),
+    db.prepare("SELECT id,name,platform,learned FROM streamers WHERE owner=?").bind(owner).all<{ id: string; name: string; platform: string; learned: string | null }>(),
+    db.prepare("SELECT id,platform,username FROM accounts WHERE owner=?").bind(owner).all<{ id: string; platform: string; username: string | null }>(),
     db.prepare("SELECT substr(created_at,1,10) AS day,count(*) AS n FROM clips WHERE owner=? AND created_at>=? GROUP BY day").bind(owner, since).all<{ day: string; n: number }>(),
     db.prepare("SELECT max(at) AS at, max(note='no-access') AS no_access FROM sync_state WHERE substr(key,1,?)=?").bind(("analytics:" + owner + ":").length, "analytics:" + owner + ":").first<{ at: string | null; no_access: number | null }>(),
-    measuredPosts(db, owner),
   ]);
+  const posts = published.results;
+  // SQL's sum(): null when there is nothing to add up.
+  const sum = (rows: PublishedRow[], k: "views" | "likes" | "comments" | "shares" | "saves") => rows.reduce<number | null>((t, r) => r[k] === null ? t : (t ?? 0) + r[k]!, null);
+  const count = (rows: { n: number }[]) => rows.reduce((t, r) => t + r.n, 0);
+  const totals = {
+    published: posts.length, views: sum(posts, "views"), likes: sum(posts, "likes"), comments: sum(posts, "comments"), shares: sum(posts, "shares"), saves: sum(posts, "saves"),
+    measured: posts.filter(p => p.metrics_at !== null).length, metrics_at: posts.reduce<string | null>((m, p) => p.metrics_at !== null && (m === null || p.metrics_at > m) ? p.metrics_at : m, null),
+    failed: count(unpublished.results.filter(r => r.state === "failed")), waiting: count(unpublished.results.filter(r => r.state !== "failed")),
+  };
+  const c = clipRows.results, total = count(c);
+  const clips = { total, approved: total ? c.reduce((t, r) => t + r.approved, 0) : null, rejected: total ? c.reduce((t, r) => t + r.rejected, 0) : null, pending: total ? c.reduce((t, r) => t + r.pending, 0) : null, chat: total ? c.reduce((t, r) => t + r.chat, 0) : null, audio: total ? c.reduce((t, r) => t + r.audio, 0) : null };
+  const streamerName = new Map(streamerRows.results.map(s => [s.id, s.name])), accountName = new Map(accountRows.results.map(a => [a.id, a.username]));
+  const byViews = (a: PublishedRow, b: PublishedRow) => (b.views ?? -1) - (a.views ?? -1) || (b.published_at ?? "").localeCompare(a.published_at ?? "");
+  const top = [...posts].sort(byViews).slice(0, 10).map(p => ({ id: p.id, clip_id: p.clip_id, platform: p.platform, permalink: p.permalink, published_at: p.published_at, views: p.views, likes: p.likes, comments: p.comments, shares: p.shares, saves: p.saves, streamer: (p.streamer_id && streamerName.get(p.streamer_id)) ?? null, account: accountName.get(p.account_id) ?? null }));
+  const streamers = streamerRows.results.map(s => {
+    const own = posts.filter(p => p.streamer_id === s.id), k = c.find(r => r.streamer_id === s.id);
+    return { ...s, clips: k?.n ?? 0, approved: k?.approved ?? 0, chat: k?.chat ?? 0, posts: own.length, views: sum(own, "views"), likes: sum(own, "likes") };
+  }).sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || b.clips - a.clips);
+  const accounts = accountRows.results.map(a => {
+    const own = posts.filter(p => p.account_id === a.id);
+    return { ...a, posts: own.length, views: sum(own, "views"), likes: sum(own, "likes"), comments: sum(own, "comments"), failed: count(unpublished.results.filter(r => r.account_id === a.id && r.state === "failed")) };
+  }).sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || b.posts - a.posts);
+  const postsDaily = { results: [...posts.filter(p => p.published_at && p.published_at.slice(0, 10) >= since).reduce((m, p) => m.set(p.published_at!.slice(0, 10), (m.get(p.published_at!.slice(0, 10)) ?? 0) + 1), new Map<string, number>())].map(([day, n]) => ({ day, n })) };
+  // As measuredPosts: measured posts of clips that still exist, newest first, at most 500.
+  const measured = posts.filter(p => p.has_clip && p.views !== null).sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? "")).slice(0, 500)
+    .map(r => ({ streamer: r.streamer_id!, reason: r.reason, duration: r.duration, hook: !!r.hook, framing: r.framing, subtitles: !!r.subtitles, views: r.views!, platform: r.platform }));
   // What works: for the whole workspace, and for each streamer with enough measured posts of its own.
   const learnedOf = (json: unknown) => { try { return (JSON.parse(String(json)) as { chatWeight?: number }).chatWeight ?? null; } catch { return null; } };
   const insights = {
     all: findings(measured), measured: measured.length,
-    streamers: (streamers.results as { id: string; name: string; learned?: string | null }[]).map(s => ({ id: s.id, name: s.name, findings: findings(measured.filter(p => p.streamer === s.id)), chatWeight: learnedOf(s.learned) })).filter(s => s.findings.length || s.chatWeight !== null),
+    streamers: streamers.map(s => ({ id: s.id, name: s.name, findings: findings(measured.filter(p => p.streamer === s.id)), chatWeight: learnedOf(s.learned) })).filter(s => s.findings.length || s.chatWeight !== null),
   };
   const days = Array.from({ length: 14 }, (_, i) => new Date(now - (13 - i) * 86400_000).toISOString().slice(0, 10));
   const byDay = (rows: { day: string; n: number }[]) => days.map(day => ({ day, n: rows.find(r => r.day === day)?.n ?? 0 }));
   return {
-    totals, clips, insights, top: top.results, streamers: streamers.results, accounts: accounts.results,
+    totals, clips, insights, top, streamers, accounts,
     daily: { posts: byDay(postsDaily.results), clips: byDay(clipsDaily.results) },
     syncedAt: synced?.at ?? null, noAccess: !!synced?.no_access,
   };
