@@ -3,7 +3,7 @@
 // which accounts post them, and whether its clips get transcription, subtitles and an automatic hook.
 import { useState, type ReactNode } from "react";
 import { Check, Loader2 } from "lucide-react";
-import { captureModes, publishModes, outputQualityLabels, type OutputQuality } from "../lib/clipflow";
+import { captureModes, outputQualityLabels, type OutputQuality } from "../lib/clipflow";
 import { DEFAULT_CREDIT, applyRules, parseBrief, readRules } from "../lib/posting-rules.mjs";
 import { StreamerViewerClips, type ViewerClipsOwn, type ViewerClipsWs } from "./viewer-clips";
 import { ScheduleFields, type Schedule } from "./schedule-fields";
@@ -70,19 +70,39 @@ function PostingRulesFields({ value, onChange, streamer }: { value: Rules; onCha
   </fieldset>;
 }
 
-// "Review clips first / Post to social media directly / workspace setting" for one streamer. `ws` is the
-// workspace's current publishing mode (Settings), which "workspace" follows.
-export function PublishModeField({ value, onChange, ws }: { value: string; onChange: (v: string) => void; ws: string }) {
-  const note = value === "review" ? "New clips wait in Clips → Library → Needs review until you accept them."
-    : value === "automatic" ? "New clips are accepted straight away and post to this streamer's accounts."
-    : "Follows Settings → Publishing mode (now: " + (ws === "review" ? "review first" : "post directly") + ").";
-  return <label>New clips<select value={value} onChange={e => onChange(e.target.value)}>{Object.entries(publishModes).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-    <small>{note}</small></label>;
+// What happens to one channel's new clips, in one place: review them or post automatically (or the workspace's
+// setting, `ws`, from Settings → Posting), the accounts they post to (`picker`), and a sentence saying what that adds
+// up to. Approving a clip queues it for every account ticked here (lib/publisher.ts).
+const AUTOPILOT = [
+  ["review", "I review every clip", "New clips wait in the Library until you approve them."],
+  ["automatic", "Post automatically", "New clips are approved as they're made and post without asking."],
+  ["workspace", "Workspace setting", ""],
+] as const;
+export function AutopilotField({ value, onChange, ws, channel, accounts, accountLabel, picker, rules }: {
+  value: string; onChange: (v: string) => void; ws: string; channel: string; accounts: string[]; accountLabel: (id: string) => string;
+  picker?: ReactNode; rules?: { extras: boolean; minSeconds: number | null; maxSeconds: number | null };
+}) {
+  const auto = (value === "workspace" ? ws : value) === "automatic", who = channel.trim() || "this channel";
+  const list = accounts.map(accountLabel), to = list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list.at(-1) : list[0];
+  const what = !list.length
+    ? (auto ? `New clips from ${who} are approved automatically, but stay in your library: no account is ticked.` : `New clips from ${who} wait for your review and stay in your library. Tick an account to post them.`)
+    : (auto ? `New clips from ${who} post straight to ${to}, without review.` : `New clips from ${who} wait for your review. Each one you approve posts to ${to}.`);
+  const lengths = rules?.minSeconds || rules?.maxSeconds ? ` Clips ${[rules.minSeconds ? "shorter than " + rules.minSeconds + "s" : "", rules.maxSeconds ? "longer than " + rules.maxSeconds + "s" : ""].filter(Boolean).join(" or ")} are held for you instead.` : "";
+  return <fieldset className="autopilot"><legend>Posting <small>What happens to this channel&apos;s new clips</small></legend>
+    <div className="autopilot-choices" role="radiogroup" aria-label="New clips">
+      {AUTOPILOT.map(([v, label, note]) => <label key={v} className={"autopilot-choice" + (value === v ? " on" : "")}>
+        <input type="radio" name="autopilot" value={v} checked={value === v} onChange={() => onChange(v)} />
+        <span><b>{label}</b><small>{v === "workspace" ? "Follows Settings → Posting (now: " + (ws === "automatic" ? "post automatically" : "review every clip") + ")." : note}</small></span>
+      </label>)}
+    </div>
+    {picker && <div><span className="field-label">Post clips to</span>{picker}</div>}
+    <p className="autopilot-preview" aria-live="polite"><strong>What happens: </strong>{what}{list.length ? " Each account posts up to its daily limit; the rest wait their turn." + (rules?.extras ? " Your posting rules are added to each post." : "") + lengths : ""}</p>
+  </fieldset>;
 }
 
-export function StreamerForm({ streamer, workflowSources, hasAccounts, busy, workspaceMode, workspaceText, workspaceViewer, workspaceLimit, workspaceDuration, workspaceMoments, picker, onSave }: {
+export function StreamerForm({ streamer, workflowSources, hasAccounts, busy, workspaceMode, workspaceText, workspaceViewer, workspaceLimit, workspaceDuration, workspaceMoments, picker, accountLabel, onSave }: {
   streamer: Streamer; workflowSources: Streamer[]; hasAccounts: boolean; busy: boolean; workspaceMode: string; workspaceText: { transcribe: boolean; subtitles: boolean; hooks?: boolean }; workspaceViewer: { importClips: number } & ViewerClipsWs; workspaceLimit: number; workspaceDuration:number; workspaceMoments:{momentPreset:string;momentSensitivity:number;clipCooldownSeconds:number;leadInSeconds:number;tailOutSeconds:number};
-  picker: (value: string[], onChange: (next: string[]) => void) => ReactNode; onSave: (changes: StreamerChanges) => void;
+  picker: (value: string[], onChange: (next: string[]) => void) => ReactNode; accountLabel: (id: string) => string; onSave: (changes: StreamerChanges) => void;
 }) {
   const [name, setName] = useState(streamer.name), [url, setUrl] = useState(streamer.url), [status, setStatus] = useState(streamer.status), [accounts, setAccounts] = useState(streamer.accounts), [mode, setMode] = useState(streamer.capture_mode ?? "clip"), [publish, setPublish] = useState(streamer.publish_mode ?? "workspace");
   const [text, setText] = useState(() => { const t = readText(streamer.clip_text); return { transcribe: choiceOf(t.transcribe), subtitles: choiceOf(t.subtitles), hook: choiceOf(t.hook) }; });
@@ -102,7 +122,7 @@ export function StreamerForm({ streamer, workflowSources, hasAccounts, busy, wor
   const twitch = /^https:\/\/(www\.)?twitch\.tv\//i.test(url.trim());
   const moved = url.trim() !== streamer.url;
   return <form className="form-body" onSubmit={e => { e.preventDefault(); onSave({ name: name.trim(), url: url.trim(), status, accounts, captureMode: mode, publishMode: publish, clipText, postingRules: rules, dailyLimit: limit, intervalSeconds: interval, clipDuration, outputQuality: quality, momentPreset,momentSensitivity,clipCooldownSeconds:cooldown,leadInSeconds:leadIn,tailOutSeconds:tailOut,schedule,...(twitch && { viewerClips: viewer }) }); }}>
-    {workflowSources.length>0&&<div className="workflow-copy"><label>Copy workflow from<select value={workflowFrom} onChange={e=>setWorkflowFrom(e.target.value)}><option value="">Choose a channel…</option>{workflowSources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><button type="button" className="secondary" disabled={!workflowFrom} onClick={applyWorkflow}>Apply workflow</button><small>Copies clipping cadence, review mode, account routing, quality and posting rules. Review the fields below, then save.</small><div className="workflow-preview" aria-live="polite"><strong>Workflow preview</strong><small>{publish==="automatic"?"New clips are approved automatically":publish==="review"?"New clips wait for your review":"New clips follow the workspace review setting"}; {accounts.length?"route to "+accounts.length+" selected account"+(accounts.length===1?"":"s"):"stay in the clip library"}. {rules.hashtags.length||rules.mentions.length||rules.label||rules.brief?"Channel posting rules will be applied to the post.":"No extra channel posting rules are set."}</small></div></div>}
+    {workflowSources.length>0&&<div className="workflow-copy"><label>Copy workflow from<select value={workflowFrom} onChange={e=>setWorkflowFrom(e.target.value)}><option value="">Choose a channel…</option>{workflowSources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><button type="button" className="secondary" disabled={!workflowFrom} onClick={applyWorkflow}>Apply workflow</button><small>Copies clipping cadence, review mode, account routing, quality and posting rules. Review the fields below, then save.</small></div>}
     <label>Display name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
     <label>Channel URL<input type="url" required value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.twitch.tv/channel" />
       <small>{moved ? "Changing it follows a different channel from the next check. Clips already captured stay with this streamer." : "Twitch, YouTube, Kick or TikTok LIVE."}</small></label>
@@ -125,11 +145,10 @@ export function StreamerForm({ streamer, workflowSources, hasAccounts, busy, wor
     <div className="split-fields"><label>Lead-in<select value={leadIn??""} onChange={e=>setLeadIn(e.target.value===""?null:Number(e.target.value))}><option value="">Workspace ({workspaceMoments.leadInSeconds}s)</option>{Array.from({length:9},(_,n)=><option value={n} key={n}>{n}s</option>)}</select></label><label>Tail-out<select value={tailOut??""} onChange={e=>setTailOut(e.target.value===""?null:Number(e.target.value))}><option value="">Workspace ({workspaceMoments.tailOutSeconds}s)</option>{Array.from({length:9},(_,n)=><option value={n} key={n}>{n}s</option>)}</select></label></div>
     <label>Video quality<select value={quality ?? ""} onChange={e => setQuality(e.target.value ? e.target.value as OutputQuality : null)}><option value="">Workspace setting (Standard)</option>{Object.entries(outputQualityLabels).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select><small>Choose this channel&apos;s finished-clip quality, or leave it on the workspace setting.</small></label>
     </div></details>
-    <PublishModeField value={publish} onChange={setPublish} ws={workspaceMode} />
+    <AutopilotField value={publish} onChange={setPublish} ws={workspaceMode} channel={name} accounts={accounts} accountLabel={accountLabel} picker={hasAccounts ? picker(accounts, setAccounts) : undefined} rules={{ extras: rules.credit || !!rules.label || rules.hashtags.length > 0 || rules.mentions.length > 0, minSeconds: rules.minSeconds, maxSeconds: rules.maxSeconds }} />
     <details className="advanced-options"><summary><span>Clip text</span><small>Transcription, subtitles and opening titles</small></summary><div className="advanced-options-body"><ClipTextFields value={text} onChange={setText} ws={workspaceText} /></div></details>
     {twitch && <details className="advanced-options"><summary><span>Viewer clips</span><small>Import clips made by viewers on Twitch</small></summary><div className="advanced-options-body"><StreamerViewerClips value={viewer} onChange={setViewer} ws={workspaceViewer} /></div></details>}
     <details className="advanced-options"><summary><span>Posting rules</span><small>Credits, campaign requirements and clip length</small></summary><div className="advanced-options-body"><PostingRulesFields value={rules} onChange={setRules} streamer={{ name: name.trim() || streamer.name, url: url.trim() || streamer.url, platform: streamer.platform }} /></div></details>
-    {hasAccounts && <div><span className="field-label">Post clips to</span>{picker(accounts, setAccounts)}<small className="field-note">Leave all unticked to keep this streamer&apos;s clips in your library only.</small></div>}
     <button className="primary" type="submit" disabled={busy || !name.trim() || !url.trim() || scheduleBad}>{busy ? <Loader2 size={15} className="spin" /> : <Check size={15} />}Save changes</button>
   </form>;
 }

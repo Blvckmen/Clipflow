@@ -1350,3 +1350,15 @@ button.account-streamers{max-width:none;justify-self:start}
 .review-fact.amber{color:#d9bd80}
 .review-fact.bad{color:#f1bdc0}
 .review-facts .moment-feedback{margin-top:4px}
+/* A channel's Posting section (app/streamer-form.tsx AutopilotField): the choice, its accounts and what that adds up to. */
+.autopilot{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:0;display:flex;flex-direction:column;gap:12px}
+.autopilot>legend{padding:0 6px;font-weight:600}
+.autopilot>legend small{font-weight:400;color:var(--muted);margin-left:6px}
+.autopilot-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.autopilot-choice{display:flex;align-items:flex-start;gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;background:#0f1317}
+.autopilot-choice.on{border-color:#4d6b35;background:#141c12}
+.autopilot-choice input{margin-top:3px;accent-color:var(--lime)}
+.autopilot-choice b{display:block;font-size:14px;font-weight:600}
+.autopilot-choice small{display:block;font-size:12px;color:var(--muted)}
+.autopilot-preview{margin:0;padding:10px 12px;border-radius:8px;background:#141a20;font-size:13px;color:#c2cbd6}
+@media(max-width:640px){.autopilot-choices{grid-template-columns:1fr}}
