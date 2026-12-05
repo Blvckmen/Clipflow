@@ -1,7 +1,7 @@
 ﻿"use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PostWhen, postVerb, toSchedule, type PostWhenValue } from "./post-when";
-import { CalendarClock, Activity, ArrowUpRight, Flame, BarChart3, Check, ChevronLeft, ChevronRight, CircleDot, CircleHelp, Clapperboard, Clock3, ExternalLink, ListOrdered, Film, LayoutDashboard, Link2, Loader2, Menu, Pause, Pencil, Play, Plus, Radio, RefreshCw, Scissors, Search, Send, Settings2, Square, Trash2, Video, X, Zap } from "lucide-react";
+import { CalendarClock, Activity, BarChart3, Check, ChevronLeft, ChevronRight, CircleDot, CircleHelp, Clapperboard, Clock3, ExternalLink, ListOrdered, Film, Link2, Loader2, Menu, Pause, Pencil, Play, Plus, Radio, RefreshCw, Scissors, Search, Send, Square, Trash2, Video, X, Zap } from "lucide-react";
 import { PostClipForm } from "./post-clip";
 import { ShareClip } from "./share-clip";
 import { BulkBar, type BulkOp } from "./bulk-bar";
@@ -15,188 +15,41 @@ import { AutocutDialog } from "./autocut-dialog";
 import { AutocutList } from "./autocut-list";
 import { RecordingPriority, priorityOrder } from "./recording-priority";
 import { AnalyticsView, type Analytics } from "./analytics-view";
-import { BackgroundLibrary, type Background } from "./background-library";
-import { captureModes, defaults, destinations, framings, outputQualityLabels, type WorkerSettings, type OutputQuality } from "../lib/clipflow";
+import { BackgroundLibrary } from "./background-library";
+import { captureModes, defaults, destinations, framings, outputQualityLabels, type OutputQuality } from "../lib/clipflow";
 import { BeingMade, clipsOf } from "./being-made";
-import { PlanPanel, type Plan } from "./plan-panel";
+import { PlanPanel } from "./plan-panel";
 import { AccountData } from "./account-data";
 import { MoreSettings, SettingsNav, scopeOf, readClipOrder, saveClipOrder, type ClipOrder, type SettingsTab } from "./settings-nav";
 import { StreamerFilter } from "./streamer-filter";
 import { RejectReasonBar, RejectSummary } from "./reject-reason";
-import { viralityLabel } from "../lib/virality.mjs";
 import { ReviewFeed } from "./review-feed";
 import { TeamSettings } from "./team-settings";
-import { TeamBadge, useTeamSummary, type TeamSum } from "./team-badge";
+import { useTeamSummary } from "./team-badge";
 import { teamScore } from "../lib/team.mjs";
 import { SHOWN } from "../lib/shown-features.mjs";
 import { firstVisit } from "../lib/page-views.mjs";
-import { ThisPcSettings, type Device } from "./this-pc";
+import { ThisPcSettings } from "./this-pc";
 import { PublishingCalendar } from "./publishing-calendar";
 import ClipEditor from "./clip-editor";
-import { AccountOptionsForm, hasOptions, ZernioPanel, type Publishing } from "./publishing-setup";
-import type { AccountOptions } from "../lib/account-options";
-import { RecordingsView, type Recording, type RecordingRequest } from "./recordings-view";
-import { ClipThumb } from "./clip-thumb";
+import { AccountOptionsForm, hasOptions, ZernioPanel } from "./publishing-setup";
+import { RecordingsView } from "./recordings-view";
 import { Landing } from "./landing";
 import { HomeHero } from "./home-hero";
 import { FirstRun } from "./first-run";
 import { apiFetch, readJson } from "../lib/read-json.mjs";
-import { ViewerClipsPanel, ViewerClipsSettings, type Candidate, type ViewerClipsOwn } from "./viewer-clips";
+import { ViewerClipsPanel, ViewerClipsSettings } from "./viewer-clips";
+import { typingIn, LIVE_STALE_MS, onAir, LIMIT_HINT, LOCKED_HINT, type Settings, type Review, type Clip, type ClipFilter, reviewFilters, reasonLabels, renderPreview, formatBytes, ERROR_RECENT_MS, type Account, platformName, type Post, type Data, evidenceText, qualityCheck, postStates, postRetryHint, type TargetState, when, disconnectWarning, NO_POSTS, byScore, sourcePlatforms, platformColor } from "./workspace-model";
+import { LiveStatus, ReviewTag, AccountPicker, StreamerPicker, MomentFeedback, Brand, Metric } from "./workspace-bits";
+import { nav, pageLabel, pageIntro, groupOf, mobileTabs } from "./workspace-nav";
+import { ClipCard } from "./clip-card";
+import { CoveragePanel } from "./coverage-panel";
 // How long a deleted clip can be brought back with Undo before it is really deleted.
 const UNDO_MS=6000;
 // The library shows this many clips at first and this many more each time you reach the end.
 const PAGE=40;
 // While the tab is shown and in use, the dashboard reloads itself this often; it stops after this long without use.
 const REFRESH_MS=45_000,IDLE_MS=5*60_000;
-const typingIn=(t:EventTarget|null)=>t instanceof HTMLElement&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable);
-type Streamer={id:string;name:string;url:string;platform:string;status:string;live_status:string|null;live_checked_at:string|null;live_title:string|null;accounts:string[];capture_mode?:string;publish_mode?:string|null;style?:unknown;clip_text?:string|null;posting_rules?:unknown;clip_duration?:number|null;priority?:number|null;created_at?:string;viewer_clips?:ViewerClipsOwn;daily_limit?:number|null;interval_seconds?:number|null;outputQuality?:OutputQuality|null;moment_preset?:"more"|"balanced"|"best"|null;moment_sensitivity?:number|null;clip_cooldown_seconds?:number|null;lead_in_seconds?:number|null;tail_out_seconds?:number|null;schedule?:string|null};
-const LIVE_STALE_MS=15*60_000;
-// "limit": live, but the worker isn't recording because today's clip limit is used up (it resets at midnight UTC).
-// "locked": TikTok says the channel is live but won't give this PC the video (an 18+ live, a region lock, or one only
-// signed-in viewers see).
-const onAir=(status:string|null)=>status==="live"||status==="recording"||status==="limit"||status==="locked";
-const LIMIT_HINT="Live, but today's clip limit is used up. Clipping starts again at midnight UTC, or raise the limit in Settings.";
-const LOCKED_HINT="Live, but TikTok won't share this live with Clipflow's PC (often an 18+ or signed-in-only live). Add your TikTok sign-in as TIKTOK_COOKIE in worker/.env to record it.";
-const hintOf=(status:string|null)=>status==="limit"?LIMIT_HINT:status==="locked"?LOCKED_HINT:"";
-function LiveStatus({s,now}:{s:Streamer;now:number}){
- if(!s.live_status||!s.live_checked_at||now-Date.parse(s.live_checked_at)>LIVE_STALE_MS)return <span className="muted">Not checked</span>;
- const label={live:"Live",recording:"Recording",limit:"Daily limit reached",locked:"Live · can't record",offline:"Offline",error:"Check failed"}[s.live_status]??s.live_status;
- return <span title={(hintOf(s.live_status)?hintOf(s.live_status)+" ":"")+"Checked "+new Date(s.live_checked_at).toLocaleTimeString()}><span className={"tag "+(s.live_status==="live"||s.live_status==="recording"?"lime":s.live_status==="error"||s.live_status==="limit"||s.live_status==="locked"?"amber":"")}>{label}</span>{s.live_title&&onAir(s.live_status)&&<small className="muted live-title"> {s.live_title}</small>}</span>;
-}
-type Settings=typeof defaults;
-type Review="pending"|"approved"|"rejected";
-type ClipQuality={sourceWidth:number;sourceHeight:number;sourceHasAudio:boolean;outputWidth?:number;outputHeight?:number;blackFrames?:boolean|null};
-type Clip={id:string;streamer_id:string;streamer:string|null;created_at:string;duration:number;captions:boolean;size:number;stored:boolean;review:Review;reason:string|null;moment_feedback:"good"|"missed"|"not_interesting"|null;evidence?:string[];moment_rating?:number|null;quality?:ClipQuality|null;qualityWarnings?:string[];editable:boolean;source_stored:boolean;render_state:string|null;render_error:string|null;rendered_at:string|null;edit_rev:number;thumb_rev?:number|null;score?:number;scoreWhy?:string|null;post_caption?:string|null;targets?:Record<string,Post["state"]>};
-type ClipFilter="all"|Review;
-const reviewFilters:Record<ClipFilter,string>={pending:"Needs review",approved:"Approved",rejected:"Rejected",all:"All"};
-const reasonLabels:Record<string,string>={command:"!clip in chat",chat:"Chat spike",audio:"Loudest moment",interval:"Timestamp interval",marker:"Marked live",best:"Best of a recording",manual:"Picked from a recording",viewer:"Viewer's Twitch clip",crowd:"Viewers clipped it live",event:"Gift, bits or raid",autocut:"AutoCut montage"};
-const renderPreview=(template?:string)=>(template||"").replace(/\{streamer\}/g,"sodapoppin").replace(/\{platform\}/g,"Twitch").slice(0,120)||"—";
-const formatBytes=(n:number)=>n<1024*1024?Math.round(n/1024)+" KB":n<1024**3?(n/1024**2).toFixed(1)+" MB":(n/1024**3).toFixed(2)+" GB";
-function ReviewTag({review}:{review:Review}){return <span className={"tag "+(review==="approved"?"lime":review==="pending"?"amber":"")}>{review==="approved"?"Approved":review==="pending"?"Needs review":"Rejected"}</span>}
-type Engine={connected:boolean;lastSeen:string|null;tokenCreated:string|null;status:string;lastError:string|null;lastErrorAt:string|null;device?:Device|null;deviceAt?:string|null;settingsRev?:string};
-const ERROR_RECENT_MS=24*3600_000;
-type Account={id:string;provider:string;platform:string;username:string;status:string;connected_at:string;last_error:string|null;options:AccountOptions;zernio_key_id:string|null};
-// Display name of an account's platform, from Zernio's platform ids.
-const platformName=(platform:string)=>({instagram:"Instagram",tiktok:"TikTok",youtube:"YouTube",facebook:"Facebook",twitter:"X",threads:"Threads"} as Record<string,string>)[platform]??platform;
-type Post={id:string;clip_id:string;platform:string;account_id:string;account:string|null;state:"queued"|"processing"|"published"|"failed"|"review"|"skipped";permalink:string|null;error:string|null;attempts:number;created_at:string;published_at:string|null;streamer:string|null;round?:number;views?:number|null;likes?:number|null;draft?:boolean|number};
-type MomentBreakdown={total:number;kept:number;edited:number;discarded:number;manual:number;good:number;missed:number;notInteresting:number};
-type MomentStats=MomentBreakdown&{byStreamer?:Record<string,MomentBreakdown>};
-type Data={user:string;account?:{twitch:boolean;twitchLogin:string|null;google?:boolean;googleEmail?:string|null;session:boolean};plan?:Plan|null;streamers:Streamer[];settings:Settings;events:{id:string;message:string;created_at:string}[];clips:Clip[];moreClips?:boolean;engine:Engine;accounts:Account[];posts:Post[];publishing:Publishing&{ai:boolean;socialCaptions:boolean};storage:boolean;storageUsage?:{estimatedBytes:number;clips:number;sources:number;recordings:number;backgrounds:number;highlights:number;storedClips:number;totalClips:number};ratingSamples?:number[];backgrounds?:Background[];recordings?:Recording[];recordingRequests?:RecordingRequest[];viewerClipCandidates?:Candidate[];autocutStats?:MomentStats;recordingNow?:string[]};
-function CoveragePanel({streamers,engine,events,recordings,now,onOpenAlerts}:{streamers:Streamer[];engine?:Engine;events:Data["events"];recordings:Recording[];now:number;onOpenAlerts:()=>void}){
- const [channelId,setChannelId]=useState("all"),[period,setPeriod]=useState("7d");
- const periodMs=period==="24h"?24*60*60_000:period==="30d"?30*24*60*60_000:7*24*60*60_000,from=now-periodMs;
- const selectedStreamers=streamers.filter(s=>channelId==="all"||s.id===channelId);
- const selectedRecordings=recordings.filter(r=>selectedStreamers.some(s=>s.id===r.streamer_id)&&Date.parse(r.started_at)<=now&&Math.max(Date.parse(r.ended_at??"")||((Date.parse(r.started_at)||now)+(r.duration??0)*1000),r.state==="recording"?now:0)>=from);
- const gapEvents=events.filter(e=>e.message.startsWith("Worker connection gap:")&&Date.parse(e.created_at)<=now);
- const gapStart=(message:string)=>{const m=/last check-in was (\d{1,2})\/(\d{1,2})\/(\d{4}),? (\d{2}):(\d{2}):(\d{2}) UTC/i.exec(message);return m?Date.UTC(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]),Number(m[5]),Number(m[6])):null;};
- const workerGaps=gapEvents.map(e=>({id:e.id,start:gapStart(e.message)??Date.parse(e.created_at),end:Date.parse(e.created_at),label:e.message.replace(/^Worker connection gap:\s*/,"")})).filter(g=>g.end>=from&&g.start<=now);
- if(!engine?.connected&&engine?.lastSeen){const start=Date.parse(engine.lastSeen);if(Number.isFinite(start)&&start<=now&&now>=from&&!workerGaps.some(g=>g.start===start))workerGaps.push({id:"current-gap",start,end:now,label:"Worker is still offline; live footage may be missing."});}
- const state=(s:Streamer)=>{
-  const checked=s.live_checked_at?Date.parse(s.live_checked_at):0,fresh=!!checked&&now-checked>=0&&now-checked<=LIVE_STALE_MS,recording=recordings.some(r=>r.streamer_id===s.id&&r.state==="recording");
-  if(!engine?.connected)return {label:"Worker offline",tone:"bad",detail:engine?.lastSeen?"Last worker check-in "+when(engine.lastSeen):"The worker has not checked in yet."};
-  if(s.status!=="armed")return {label:s.status==="paused"?"Channel paused":"Channel stopped",tone:"",detail:"Clipping is disabled for this channel."};
-  if(!fresh)return {label:"Status is stale",tone:"amber",detail:checked?"Last channel check "+when(s.live_checked_at!):"Waiting for the worker's first channel check."};
-  if(s.live_status==="recording"||recording)return {label:"Capturing live stream",tone:"lime",detail:"Checked "+when(s.live_checked_at!)};
-  if(s.live_status==="locked")return {label:"Live, access blocked",tone:"amber",detail:"The platform did not provide a recordable stream."};
-  if(s.live_status==="limit")return {label:"Live, clip limit reached",tone:"amber",detail:"Automatic clipping resumes when the daily limit resets."};
-  if(s.live_status==="live")return {label:"Live detected; capture unconfirmed",tone:"amber",detail:"The worker sees the stream, but has not confirmed an active capture."};
-  return {label:"Checked; currently offline",tone:"",detail:"Checked "+when(s.live_checked_at!)};
- };
- const rangeLabel=period==="24h"?"last 24 hours":period==="30d"?"last 30 days":"last 7 days";
- const itemsFor=(streamerId:string)=>selectedRecordings.filter(r=>r.streamer_id===streamerId).map(r=>{const start=Date.parse(r.started_at),end=r.state==="recording"?now:Date.parse(r.ended_at??"")||start+(r.duration??0)*1000;return {id:r.id,start,end:Math.max(start+1000,end),state:r.state,title:r.title||r.streamer||"Recording"};}).filter(r=>r.end>=from&&r.start<=now);
- const place=(start:number,end:number)=>{const left=Math.max(0,Math.min(100,(start-from)/periodMs*100)),width=Math.max(.7,Math.min(100-left,(Math.max(start+60_000,end)-Math.max(start,from))/periodMs*100));return {left:left+"%",width:width+"%"};};
- const fmtGap=(g:{start:number;end:number})=>{const minutes=Math.max(0,Math.round((Math.min(now,g.end)-Math.max(from,g.start))/60_000));return minutes<1?"under a minute":minutes+" min";};
- const sessions=selectedRecordings.length,minutes=selectedRecordings.reduce((sum,r)=>{const start=Date.parse(r.started_at),recordedEnd=Date.parse(r.ended_at??"")||start+(r.duration??(r.state==="recording"?Math.max(0,(now-start)/1000):0))*1000;return sum+Math.max(0,Math.min(now,recordedEnd)-Math.max(from,start))/60_000;},0);
- return <section className="panel coverage-panel"><div className="panel-heading"><div><h2>Stream coverage</h2><p>Recorded sessions and detected worker interruptions. This is not a percentage of live time: historical live/offline status isn&apos;t currently stored.</p></div><span className={"tag "+(engine?.connected?"lime":"amber")}>{engine?.connected?"Worker connected":"Worker offline"}</span></div>
-  <div className="coverage-controls"><label>Channel<select value={channelId} onChange={e=>setChannelId(e.target.value)}><option value="all">All channels</option>{streamers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Time range<select value={period} onChange={e=>setPeriod(e.target.value)}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option></select></label></div>
-  <div className="coverage-metrics"><div><strong>{sessions}</strong><small>recordings in range</small></div><div><strong>{Math.round(minutes)}</strong><small>recorded minutes</small></div><div><strong>{workerGaps.length}</strong><small>known worker gaps</small></div></div>
-  {selectedStreamers.length?<><div className="coverage-timeline-head"><strong>Capture timeline</strong><span>{rangeLabel}</span></div><div className="coverage-timeline"><div className="coverage-axis"><span aria-hidden="true"/><div><span>{new Date(from).toLocaleDateString()}</span><span>{new Date(from+periodMs/2).toLocaleDateString()}</span><span>Now</span></div></div>{selectedStreamers.map(s=>{const st=state(s),items=itemsFor(s.id);return <div className="coverage-lane" key={s.id}><div className="coverage-lane-label"><strong>{s.name}</strong><small className={"coverage-freshness "+(st.tone||"")}>{st.label} · {st.detail}</small></div><div className="coverage-track" role="img" aria-label={s.name+" capture history"}>{items.map(r=><span key={r.id} className={"coverage-segment "+(r.state==="failed"?"failed":r.state==="recording"?"active":"recorded")} style={place(r.start,r.end)} title={r.title+" · "+r.state+" · "+new Date(r.start).toLocaleString()+" to "+new Date(r.end).toLocaleString()} />)}{!items.length&&<small className="coverage-no-recording">No saved recording in this range</small>}</div></div>;})}<div className="coverage-lane worker-lane"><div className="coverage-lane-label"><strong>Worker interruptions</strong><small>{engine?.lastSeen?"Last worker check-in "+when(engine.lastSeen):"No worker check-in yet"}</small></div><div className="coverage-track" role="img" aria-label="Known worker interruptions">{workerGaps.map(g=><span key={g.id} className="coverage-segment gap" style={place(g.start,g.end)} title={g.label+" · estimated duration "+fmtGap(g)} />)}{!workerGaps.length&&<small className="coverage-no-recording">No detected interruption in this range</small>}</div></div></div><div className="coverage-legend"><span><i className="recorded"/>Saved recording</span><span><i className="active"/>Recording now</span><span><i className="failed"/>Recording needs attention</span><span><i className="gap"/>Worker offline (estimated)</span></div></>:<p className="muted">Add a channel to start monitoring.</p>}
-  {workerGaps.length>0?<div className="coverage-gaps"><div className="coverage-gap-heading"><strong>Detected worker interruptions</strong><button className="secondary" type="button" onClick={onOpenAlerts}>Open worker settings</button></div>{workerGaps.slice(0,10).map(g=><div className="coverage-gap-row" key={g.id}><span className="tag amber">{fmtGap(g)} estimated</span><small>{g.label} · detected {when(new Date(g.end).toISOString())}</small></div>)}</div>:engine?.connected&&<small className="coverage-clear">No worker interruption was detected in {rangeLabel}. This does not confirm that every live minute was recorded.</small>}
- </section>;
-}
-// The routing editor: which connected accounts post one streamer's clips.
-function AccountPicker({accounts,value,onChange}:{accounts:Account[];value:string[];onChange:(next:string[])=>void}){
- const allSelected=accounts.length>0&&accounts.every(a=>value.includes(a.id));
- return <div className="account-picker"><div className="account-picker-actions"><button type="button" className="secondary" disabled={allSelected} onClick={()=>onChange([...new Set([...value,...accounts.map(a=>a.id)])])}>Select all</button><button type="button" className="secondary" disabled={!value.length} onClick={()=>onChange([])}>Deselect all</button></div>{accounts.map(a=><label key={a.id}><input type="checkbox" checked={value.includes(a.id)} onChange={e=>onChange(e.target.checked?[...value,a.id]:value.filter(x=>x!==a.id))}/><Brand name={platformName(a.platform)}/><span>@{a.username}{a.status!=="connected"&&<small> · reconnect needed</small>}</span></label>)}</div>;
-}
-function StreamerPicker({streamers,value,onChange}:{streamers:Streamer[];value:string[];onChange:(next:string[])=>void}){
- const allSelected=streamers.length>0&&streamers.every(s=>value.includes(s.id));
- return <div className="account-picker"><div className="account-picker-actions"><button type="button" className="secondary" disabled={allSelected} onClick={()=>onChange([...new Set([...value,...streamers.map(s=>s.id)])])}>Select all</button><button type="button" className="secondary" disabled={!value.length} onClick={()=>onChange([])}>Deselect all</button></div>{streamers.map(s=><label key={s.id}><input type="checkbox" checked={value.includes(s.id)} onChange={e=>onChange(e.target.checked?[...value,s.id]:value.filter(x=>x!==s.id))}/><Brand name={s.platform}/><span>{s.name}{s.status!=="armed"&&<small> · {s.status==="paused"?"paused":"stopped"}</small>}</span></label>)}</div>;
-}
-// Why the moment was picked: the signals that agreed, and the AI's rating of it (the worker's moment detection).
-const evidenceLabels:Record<string,string>={audio:"audio",chat:"chat activity",speech:"speech reaction",visual:"scene change"};
-const evidenceText=(c:Clip)=>c.evidence?.length?"Selected with: "+c.evidence.map(x=>evidenceLabels[x]??x).join(" + ")+(c.moment_rating!=null?" · moment rating "+c.moment_rating.toFixed(1)+"/10":""):null;
-// The worker's quality check on the source and the finished clip: the problems it found, or what it checked.
-function qualityCheck(c:Clip):{issues:string[];text:string}|null{
- const q=c.quality;if(!q&&!c.qualityWarnings?.length)return null;
- const issues=[q&&q.sourceWidth>0&&q.sourceWidth<720?"source below 720p":null,q?.sourceHasAudio===false?"no audio track":null,q?.outputWidth&&q.outputWidth<720?"output below 720p":null,q?.blackFrames===true?"sustained black frames detected":null,...(c.qualityWarnings??[])].filter((x):x is string=>!!x);
- return {issues,text:issues.length?"Quality check: "+issues.join(" · "):q?.outputWidth?"Quality check: "+q.outputWidth+"×"+q.outputHeight+" · audio detected":"Quality check: source video analysed"};
-}
-// Automatic clips can be rated, to tune which moments get clipped next.
-const RATEABLE=["audio","chat","interval"];
-function MomentFeedback({clip,busy,onFeedback}:{clip:Clip;busy:boolean;onFeedback:(v:"good"|"missed"|"not_interesting")=>void}){
- if(!RATEABLE.includes(clip.reason??""))return null;
- return <div className="moment-feedback" role="group" aria-label="Rate this automatic clip"><small>Help tune future clips:</small>{([["good","Good"],["missed","Missed moment"],["not_interesting","Not interesting"]] as const).map(([value,label])=><button type="button" key={value} className={clip.moment_feedback===value?"active":""} aria-pressed={clip.moment_feedback===value} disabled={busy} onClick={()=>onFeedback(value)}>{label}</button>)}</div>;
-}
-// Library card: a thumbnail (hover plays a muted preview). With the keyboard, Enter on the picture opens the clip and
-// Delete removes it (with Undo); while clips are ticked, Delete is for the ticked ones instead (see the page's keys).
-function ClipCard({clip,posts,target,team,busy,selected,selecting,onSelect,onPlay,onEdit,onReview,onFeedback,onDelete,onPost}:{clip:Clip;posts:Post[];target?:{account:string;state:TargetState};team?:TeamSum;busy:boolean;selected:boolean;selecting:boolean;onSelect:(on:boolean)=>void;onPlay:()=>void;onEdit:()=>void;onReview:(r:Review)=>void;onFeedback:(v:"good"|"missed"|"not_interesting")=>void;onDelete:()=>void;onPost:()=>void}){
- const published=posts.filter(p=>p.state==="published"),queued=posts.filter(p=>p.state==="queued"||p.state==="processing");
- return <article className={"clip-card"+(selected?" selected":"")} onKeyDown={e=>{if(selecting||(e.key!=="Delete"&&e.key!=="Backspace")||e.target instanceof HTMLInputElement)return;e.preventDefault();onDelete();}}>
-  <label className="clip-select" title={selected?"Deselect":"Select"}><input type="checkbox" checked={selected} onChange={e=>onSelect(e.target.checked)} aria-label={"Select clip from "+(clip.streamer??"a removed streamer")}/></label>
-  <button className="clip-thumb" onClick={onPlay} disabled={!clip.stored} aria-label={"Play clip from "+(clip.streamer??"a removed streamer")}>
-   {clip.stored?<ClipThumb clip={clip}/>:<span className="thumb-empty"><Film size={26}/>On worker</span>}
-   <span className="thumb-length">{clip.duration}s</span>
-   <ScoreBadge score={clip.score} why={clip.scoreWhy}/>
-   <TeamBadge s={team}/>
-   {clip.render_state==="queued"&&<span className="thumb-state"><Loader2 size={12} className="spin"/>Rendering edit</span>}
-   {clip.render_state==="failed"&&<span className="thumb-state bad" title={clip.render_error??""}>Render failed</span>}
-  </button>
-  <div className="clip-info">
-   <div className="clip-line"><strong>{clip.streamer||"Removed streamer"}</strong><ReviewTag review={clip.review}/></div>
-   <small>{when(clip.created_at)}{clip.reason?" · "+(reasonLabels[clip.reason]??clip.reason):""}{published.length?" · posted to "+[...new Set(published.map(p=>"@"+(p.account??"account")))].join(", ")+(published.some(p=>p.views!=null)?" · "+Intl.NumberFormat(undefined,{notation:"compact"}).format(published.reduce((a,p)=>a+(p.views??0),0))+" views":""):queued.length?" · queued to post":""}</small>
-   {evidenceText(clip)&&<small className="moment-evidence">{evidenceText(clip)}</small>}
-   {(()=>{const q=qualityCheck(clip);return q&&<small className={"moment-evidence"+(q.issues.length?" amber":"")}>{q.text}</small>;})()}
-   <MomentFeedback clip={clip} busy={busy} onFeedback={onFeedback}/>
-   {target&&<small className="clip-target" title={"Channel workflow routing: this clip is linked to @"+target.account+". Current clip status is "+clip.review+"; posting follows the channel's review or auto-post setting."}><span className={"tag "+targetStates[target.state].tone}>{targetStates[target.state].label}</span>@{target.account}<span className="muted"> · channel workflow</span></small>}
-   <div className="clip-actions">
-    <button className="secondary" disabled={!clip.editable} title={clip.editable?"Trim, reframe and restyle":"Captured before editing was available"} onClick={onEdit}><Pencil size={14}/>Edit</button>
-    {clip.review!=="approved"&&<button className="icon-button" aria-label="Approve clip" title="Approve" disabled={busy} onClick={()=>onReview("approved")}><Check size={15}/></button>}
-    {clip.review!=="rejected"&&<button className="icon-button" aria-label="Reject clip" title="Reject" disabled={busy} onClick={()=>onReview("rejected")}><X size={15}/></button>}
-    {clip.stored&&<button className="icon-button" aria-label="Post clip" title={published.length?"Post again":"Post"} disabled={busy} onClick={onPost}><Send size={15}/></button>}{clip.stored&&<a className="icon-button" aria-label="Download clip" title="Download" href={"/api/clips/"+clip.id+"/file?download=1"}><ArrowUpRight size={15}/></a>}
-    <button className="icon-button" aria-label="Delete clip" title="Delete" disabled={busy} onClick={onDelete}><Trash2 size={15}/></button>
-   </div>
-  </div>
- </article>;
-}
-const postStates:Record<Post["state"],{label:string;tone:string}>={queued:{label:"Queued",tone:"amber"},processing:{label:"Uploading",tone:"amber"},published:{label:"Published",tone:"lime"},failed:{label:"Failed",tone:""},review:{label:"Needs review",tone:"amber"},skipped:{label:"Skipped",tone:""}};
-const postRetryHint=(error:string)=>/auth|token|unauthor|permission|connect/i.test(error)?"Reconnect this publishing account, then retry.":/rate|limit|429|too many/i.test(error)?"The platform is limiting requests. Wait a few minutes, then retry.":/size|duration|resolution|format|codec|dimension/i.test(error)?"Check the clip's length and video format in the editor before retrying.":/network|timeout|tempor|5\d\d|unavailable/i.test(error)?"This may be temporary. Retry when the account or platform is reachable.":"Check the full error details, then retry or reconnect the account.";
-// A clip's status with the account the gallery is filtered by: a post's state, or "linked" (set to post, not yet sent).
-type TargetState=Post["state"]|"linked";
-const targetStates:Record<TargetState,{label:string;tone:string}>={...postStates,linked:{label:"Set to post",tone:""}};
-const when=(iso:string)=>new Date(iso).toLocaleString(undefined,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
-// Five sections, each a few pages shown as tabs: what's alike sits together. `view` is always a page name.
-// Asked before anything that makes a new worker token while the PC is connected: the old token stops working at once.
-const disconnectWarning=(what:string)=>what+" disconnects the PC that's running now: it stops recording and making clips until it gets the new token (paste it, or pair with the code). Go ahead?";
-const nav=[
- {name:"Home",icon:LayoutDashboard,pages:["Overview"]},
- {name:"Channels",icon:Radio,pages:["Streamers","Recordings"]},
- {name:"Clips",icon:Film,pages:["Clip library"]},
- {name:"Publishing",icon:Clapperboard,pages:["Publishing","Connections","Analytics"]},
- {name:"Settings",icon:Settings2,pages:["Settings"]},
-];
-const pageLabel:Record<string,string>={Overview:"Home",Streamers:"Channels",Recordings:"Recordings","Clip library":"Library",Publishing:"Queue",Connections:"Accounts",Analytics:"Performance",Settings:"Clipping & posting"};
-const pageIntro:Record<string,string>={Overview:"What needs you, who's live and how posting is going.",Streamers:"The channels Clipflow watches, records and clips.",Recordings:"Whole streams saved on your worker PC. Watch them back and pick your own clips.","Clip library":"Every captured moment. Review, edit and post, or join the best into a montage.",Publishing:"Every post, from queue to published. Week shows when each one goes out, by day.",Connections:"The social accounts your clips post to.",Analytics:"How your clips do once they're posted.",Settings:"How new clips are made, how they look, and how they're posted."};
-const NO_POSTS:Post[]=[];
-const byScore=(a:{score?:number;created_at:string},b:{score?:number;created_at:string})=>(b.score??0)-(a.score??0)||b.created_at.localeCompare(a.created_at);
-// The score badge on a clip: Hot, Promising, OK or Weak (lib/virality.mjs).
-function ScoreBadge({score,why}:{score?:number;why?:string|null}){if(score==null)return null;const label=viralityLabel(score);return <span className={"score-badge "+label.toLowerCase()+(why?" learned":"")} title={"Virality score "+score+" of 100 ("+label+")"+(why?". "+why+".":": from why it was clipped, how far chat jumped, the AI's rating and how loud it got. It learns from views once this streamer has some measured posts.")} aria-label={"Virality score "+score+(why?", "+why:"")}><Flame size={11}/>{score}</span>;}
-const groupOf=(page:string)=>nav.find(g=>g.pages.includes(page))??nav[0];
-// Phone tab bar: every section but Settings, which is under More.
-const mobileTabs=nav.filter(g=>g.name!=="Settings").map(g=>({name:g.name,short:g.name,icon:g.icon,pages:g.pages}));
-const sourcePlatforms=["Twitch","YouTube","Kick","TikTok"];
-const platformColor:Record<string,string>={Twitch:"#bba0ff",YouTube:"#ff7b7e",Kick:"#a2f96f",TikTok:"#77dbe1",Instagram:"#ed9ac8",Facebook:"#8ab7ff",X:"#dde1e8",Threads:"#dde1e8"};
-function Brand({name}:{name:string}){return <span className="brand" style={{color:platformColor[name],background:platformColor[name]+"15"}}>{name==="YouTube"?<Play size={16} fill="currentColor"/>:name==="Twitch"?<Radio size={19}/>:name==="Instagram"?<span>◎</span>:name==="TikTok"?<span>♪</span>:name==="Facebook"?<b>f</b>:name==="Threads"?<b>@</b>:<b>{name==="Kick"?"K":"𝕏"}</b>}</span>}
 export default function Dashboard(){
  const [view,setView]=useState("Overview"),[data,setData]=useState<Data|null>(null),[error,setError]=useState(""),[auth,setAuth]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[toast,setToast]=useState(""),[dialog,setDialog]=useState<string|null>(null),[url,setUrl]=useState(""),[name,setName]=useState(""),[filter,setFilter]=useState("All platforms"),[channelSearch,setChannelSearch]=useState(""),[draft,setDraft]=useState<Settings>(defaults),[token,setToken]=useState(""),[loadedAt,setLoadedAt]=useState(0),[clipFilter,setClipFilter]=useState<ClipFilter>("all"),[signIn,setSignIn]=useState("/signin-with-chatgpt?return_to=/");
  // Accounts chosen in the Add streamer form, the routing being edited in the assign dialog, the clip open in the
@@ -662,5 +515,3 @@ export default function Dashboard(){
  {askWhy&&<RejectReasonBar onPick={reason=>{const id=askWhy;setAskWhy(null);void mutate({action:"rejectReason",id,reason},{quiet:true});}} onDismiss={dismissWhy}/>}
  {undo?<div role="status" className="toast"><Trash2 size={16}/>{undo.text}<button className="toast-action" onClick={undo.run}>Undo</button><kbd className="toast-key">Ctrl Z</kbd></div>:toast&&<div role="status" className="toast"><Check size={17}/>{toast}</div>}</div>;
 }
-function Metric({label,value,detail,icon}:{label:string;value:string;detail:string;icon:React.ReactNode}){return <article className="metric"><div>{label}<span>{icon}</span></div><strong>{value}</strong><p>{detail}</p></article>}
-
