@@ -161,6 +161,46 @@ const clipRowWith=(profiles:Map<string,ViewProfile>)=>({posts_json,edit_json,...
  const learned=profile?learnedScore(base,{reason,reasonLift:reason?profile.reasons?.[reason]:undefined,ratios:posted.map(([platform,views])=>viewRatio(views,platform,profile))}):{score:base,why:null};
  return {...x,score:learned.score,scoreWhy:learned.why,evidence:parse(x.evidence as string|null)??[],quality:parse(x.quality as string|null),qualityWarnings:qualityWarnings(edit_json),targets,captions:!!x.captions,stored:!!x.stored,editable:!!x.editable,legacy:!!x.legacy,source_stored:!!x.source_stored};
 };
+// Data only one page shows. The workspace asks for the open page's parts (?parts=a,b; ?base=0 for those alone, when a
+// page opens), so the 45-second refresh doesn't read them on every page. Without ?parts every part comes back.
+const PARTS=["moments","storage","rejects","styles","backgrounds","recordings","highlights","viewerClips"] as const;
+type Part=typeof PARTS[number];
+const wantedParts=(url:URL)=>{const raw=url.searchParams.get("parts");return new Set<Part>(raw===null?PARTS:raw.split(",").filter((x):x is Part=>(PARTS as readonly string[]).includes(x)));};
+const loadParts=async(db:D1Database,owner:string,want:Set<Part>)=>{
+ const ago=(days:number)=>new Date(Date.now()-days*86_400_000).toISOString();
+ const jobs:Promise<Record<string,unknown>>[]=[];
+ // Settings → Moments: clipping outcomes and the ratings behind the sensitivity preview.
+ if(want.has("moments"))jobs.push(Promise.all([
+  db.prepare("SELECT streamer_id,count(*) AS total,sum(review='approved') AS kept,sum(edit_rev>0) AS edited,sum(review='rejected') AS discarded,sum(reason='manual') AS manual,sum(moment_feedback='good') AS good,sum(moment_feedback='missed') AS missed,sum(moment_feedback='not_interesting') AS not_interesting FROM clips WHERE owner=? AND created_at>? GROUP BY streamer_id").bind(owner,ago(30)).all<Record<string,number|string>>(),
+  db.prepare("SELECT json_extract(signals,'$.rating') AS rating FROM clips WHERE owner=? AND created_at>? AND reason IN ('audio','chat','interval') AND json_extract(signals,'$.rating') IS NOT NULL ORDER BY created_at DESC LIMIT 300").bind(owner,ago(30)).all<{rating:number}>(),
+ ]).then(([{results:m},{results:r}])=>{
+  const stat=(x:Record<string,number|string>)=>({total:Number(x.total),kept:Number(x.kept),edited:Number(x.edited),discarded:Number(x.discarded),manual:Number(x.manual),good:Number(x.good),missed:Number(x.missed),notInteresting:Number(x.not_interesting)});
+  const rows=m.map(stat),sum=(k:keyof ReturnType<typeof stat>)=>rows.reduce((n,x)=>n+x[k],0);
+  return {autocutStats:{total:sum("total"),kept:sum("kept"),edited:sum("edited"),discarded:sum("discarded"),manual:sum("manual"),good:sum("good"),missed:sum("missed"),notInteresting:sum("notInteresting"),byStreamer:Object.fromEntries(m.map((x,i)=>[String(x.streamer_id),rows[i]]))},
+   ratingSamples:r.map(x=>Number(x.rating)).filter(Number.isFinite)};
+ }));
+ // Settings → Recordings: what the files Clipflow tracks add up to.
+ if(want.has("storage"))jobs.push(db.prepare("SELECT (SELECT coalesce(sum(size),0) FROM clips WHERE owner=?) AS clips,(SELECT coalesce(sum(source_size),0) FROM clips WHERE owner=? AND source_key IS NOT NULL) AS sources,(SELECT coalesce(sum(size),0) FROM recordings WHERE owner=?) AS recordings,(SELECT coalesce(sum(size),0) FROM backgrounds WHERE owner=?) AS backgrounds,(SELECT coalesce(sum(size),0) FROM highlights WHERE owner=? AND file_key IS NOT NULL) AS highlights,(SELECT count(*) FROM clips WHERE owner=? AND file_key IS NOT NULL) AS storedClips,(SELECT count(*) FROM clips WHERE owner=?) AS totalClips").bind(owner,owner,owner,owner,owner,owner,owner).first<Record<string,number>>()
+  .then(t=>({storageUsage:{...(t??{}),estimatedBytes:Number(t?.clips??0)+Number(t?.sources??0)+Number(t?.recordings??0)+Number(t?.backgrounds??0)+Number(t?.highlights??0)}})));
+ // Why clips were rejected lately (lib/reject-reasons.mjs), for the line above the library.
+ if(want.has("rejects"))jobs.push(db.prepare("SELECT reject_reason AS reason,count(*) AS n FROM clips WHERE owner=? AND review='rejected' AND reject_reason IS NOT NULL AND reviewed_at>=? GROUP BY reject_reason").bind(owner,ago(REJECT_WINDOW_DAYS)).all<{reason:string;n:number}>()
+  .then(({results})=>({rejectReasons:Object.fromEntries(results.map(x=>[x.reason,x.n]))})));
+ // Saved text styles (worker/text-style.mjs), by name, for the library's bulk bar.
+ if(want.has("styles"))jobs.push(db.prepare("SELECT id,name,style FROM text_styles WHERE owner=? ORDER BY name COLLATE NOCASE").bind(owner).all<{id:string;name:string;style:string}>()
+  .then(({results})=>({textStyles:results.flatMap(x=>{try{return [{id:x.id,name:x.name,style:readTextStyle(JSON.parse(x.style))}];}catch{return [];}})})));
+ if(want.has("backgrounds"))jobs.push(db.prepare("SELECT id,name,size,duration,content_type,created_at FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all().then(({results})=>({backgrounds:results})));
+ // Whole-stream recordings (their heat strips load with GET /api/recordings/<id>) and clips asked for from them.
+ if(want.has("recordings"))jobs.push(Promise.all([
+  db.prepare("SELECT r.id,r.streamer_id,s.name AS streamer,r.title,r.started_at,r.ended_at,r.duration,r.size,r.state,r.error,r.preview_key IS NOT NULL AS preview,r.transcript_at IS NOT NULL AS transcript,r.upload_id IS NOT NULL AS uploading,r.expires_at,r.source_url FROM recordings r LEFT JOIN streamers s ON s.id=r.streamer_id AND s.owner=r.owner WHERE r.owner=? ORDER BY r.started_at DESC LIMIT 100").bind(owner).all<Record<string,unknown>>(),
+  db.prepare("SELECT id,recording_id,kind,start,end,count,state,error,clips,clip_id,created_at,updated_at FROM recording_requests WHERE owner=? ORDER BY created_at DESC LIMIT 200").bind(owner).all(),
+ ]).then(([r,q])=>({recordings:r.results.map(x=>({...x,preview:!!x.preview,uploading:!!x.uploading,transcript:!!x.transcript})),recordingRequests:q.results})));
+ if(want.has("highlights"))jobs.push(db.prepare("SELECT id,title,state,size,duration,error,auto,clips,created_at FROM highlights WHERE owner=? ORDER BY created_at DESC LIMIT 20").bind(owner).all<{clips:string}>()
+  .then(({results})=>({highlights:results.map(({clips,...h})=>({...h,clips:(JSON.parse(clips) as unknown[]).length}))})));
+ // Viewers' Twitch clips waiting for a decision, being made, or that failed (the last 3 days), most viewed first.
+ if(want.has("viewerClips"))jobs.push(db.prepare("SELECT clip_id,streamer_id,title,views,duration,creator,thumbnail,clip_created_at,moment_at,state,error,updated_at FROM viewer_clip_candidates INDEXED BY viewer_clip_candidates_owner_state WHERE owner=? AND state IN ('waiting','wanted','failed') AND created_at>=? ORDER BY views DESC LIMIT 100").bind(owner,ago(3)).all()
+  .then(({results})=>({viewerClipCandidates:results})));
+ return Object.assign({},...await Promise.all(jobs)) as Record<string,unknown>;
+};
 export async function GET(request:Request){
  const user=await currentUser();if(!user)return Response.json({error:"Sign in to open your dashboard.",signIn:signInPath()},{status:401});
  const before=new URL(request.url).searchParams.get("before");
@@ -171,16 +211,15 @@ export async function GET(request:Request){
   return Response.json({clips:results.map(clipRowWith(viewProfiles(learned))),moreClips:results.length===CLIPS_PAGE},{headers:{"Cache-Control":"private, no-store"}});
  }
  try{
-  const db=database(),owner=user.userId;
-  const [a,po,l,rr,ts]=await Promise.all([
+  const db=database(),owner=user.userId,url=new URL(request.url),want=wantedParts(url);
+  if(url.searchParams.get("base")==="0")return Response.json(await loadParts(db,owner,want),{headers:{"Cache-Control":"private, no-store"}});
+  const [a,po,l,live]=await Promise.all([
    // Tokens never leave the server: only display fields are selected.
    db.prepare("SELECT id,provider,platform,username,status,connected_at,last_error,options,zernio_key_id FROM accounts WHERE owner=? ORDER BY connected_at").bind(owner).all<Record<string,unknown>&{options:string|null}>(),
    db.prepare("SELECT p.id,p.clip_id,p.platform,p.account_id,p.state,p.permalink,p.error,p.attempts,p.created_at,p.published_at,p.round,p.views,p.likes,p.draft,s.name AS streamer,a.username AS account FROM posts p LEFT JOIN clips c ON c.id=p.clip_id LEFT JOIN streamers s ON s.id=c.streamer_id AND s.owner=c.owner LEFT JOIN accounts a ON a.id=p.account_id WHERE p.owner=? ORDER BY p.created_at DESC LIMIT 100").bind(owner).all(),
    db.prepare("SELECT streamer_id,account_id FROM streamer_accounts WHERE owner=?").bind(owner).all<{streamer_id:string;account_id:string}>(),
-   // Why clips were rejected lately (lib/reject-reasons.mjs), for the line above the library.
-   db.prepare("SELECT reject_reason AS reason,count(*) AS n FROM clips WHERE owner=? AND review='rejected' AND reject_reason IS NOT NULL AND reviewed_at>=? GROUP BY reject_reason").bind(owner,new Date(Date.now()-REJECT_WINDOW_DAYS*86_400_000).toISOString()).all<{reason:string;n:number}>(),
-   // Saved text styles (worker/text-style.mjs), by name.
-   db.prepare("SELECT id,name,style FROM text_styles WHERE owner=? ORDER BY name COLLATE NOCASE").bind(owner).all<{id:string;name:string;style:string}>(),
+   // Channels being recorded right now, for the "recording now" dots on every page (the recordings themselves are a part).
+   db.prepare("SELECT DISTINCT streamer_id FROM recordings WHERE owner=? AND started_at>=? AND state='recording'").bind(owner,new Date(Date.now()-2*86_400_000).toISOString()).all<{streamer_id:string}>(),
   ]);
   const [s,p,e,c,w]=await Promise.all([db.prepare("SELECT * FROM streamers WHERE owner=? ORDER BY created_at DESC").bind(owner).all<Record<string,unknown>>(),db.prepare("SELECT * FROM preferences WHERE owner=?").bind(owner).first(),db.prepare("SELECT id,message,created_at FROM events WHERE owner=? ORDER BY created_at DESC LIMIT 30").bind(owner).all(),db.prepare(CLIPS_SQL+" WHERE c.owner=? ORDER BY c.created_at DESC LIMIT "+CLIPS_PAGE).bind(owner).all<Record<string,unknown>>(),db.prepare("SELECT created_at,last_seen,last_error,last_error_at,device,device_at,restart_at,restart_now,power FROM worker_tokens WHERE owner=?").bind(owner).first<{created_at:string;last_seen:string|null;last_error:string|null;last_error_at:string|null;device:string|null;device_at:string|null;restart_at:string|null;restart_now:number|null;power:string|null}>()]);
   const lastSeen=w?.last_seen??null,connected=!!lastSeen&&Date.now()-Date.parse(lastSeen)<ENGINE_FRESH_MS;
@@ -202,22 +241,8 @@ export async function GET(request:Request){
   // Settings → Plan (lib/plans.mjs): only with billing on. The first look starts a new workspace's trial.
   const plan=billingOn(env)?await workspaceStanding(db,owner).then(({standing,customer})=>({...standing,canManage:!!customer,usage:{channels:s.results.length,accounts:a.results.filter(x=>x.status==="connected").length},plans:PLANS})).catch(error=>{console.error("Billing lookup failed",error);return null;}):null;
   const settings=p?{...prefs,dailyLimit:p.daily_limit,captions:!!p.captions,destinations:JSON.parse(String(p.destinations)),outputQuality:p.output_quality??defaults.outputQuality,captionTemplate:p.caption_template,aiCaptions:!!p.ai_captions,captionNotes:p.caption_notes,transcribe:p.transcribe===undefined?true:!!p.transcribe,hooks:p.hooks==null||!!p.hooks,importClips:Number(p.import_clips??0),viewerClips:readViewerClips(p.viewer_clips),clipCommand:p.clip_command??defaults.clipCommand,intervalSeconds:Number(p.interval_seconds??0),momentPreset:p.moment_preset??defaults.momentPreset,momentSensitivity:Number(p.moment_sensitivity??defaults.momentSensitivity),clipCooldownSeconds:Number(p.clip_cooldown_seconds??defaults.clipCooldownSeconds),leadInSeconds:Number(p.lead_in_seconds??defaults.leadInSeconds),tailOutSeconds:Number(p.tail_out_seconds??defaults.tailOutSeconds),learn:p.learn===undefined?true:!!p.learn,weeklyHighlights:!!p.weekly_highlights,worker:readWorkerSettings(p.worker_settings),discordAlerts:!!p.discord_webhook_enc,alertError:p.alert_error??null,style:parse(p.style)}:{...defaults,style:null};
-  const momentStats=await db.prepare("SELECT streamer_id,count(*) AS total,sum(review='approved') AS kept,sum(edit_rev>0) AS edited,sum(review='rejected') AS discarded,sum(reason='manual') AS manual,sum(moment_feedback='good') AS good,sum(moment_feedback='missed') AS missed,sum(moment_feedback='not_interesting') AS not_interesting FROM clips WHERE owner=? AND created_at>? GROUP BY streamer_id").bind(owner,new Date(Date.now()-30*86_400_000).toISOString()).all<Record<string,number|string>>();
-  const autocutStats={total:momentStats.results.reduce((n,x)=>n+Number(x.total),0),kept:momentStats.results.reduce((n,x)=>n+Number(x.kept),0),edited:momentStats.results.reduce((n,x)=>n+Number(x.edited),0),discarded:momentStats.results.reduce((n,x)=>n+Number(x.discarded),0),manual:momentStats.results.reduce((n,x)=>n+Number(x.manual),0),good:momentStats.results.reduce((n,x)=>n+Number(x.good),0),missed:momentStats.results.reduce((n,x)=>n+Number(x.missed),0),notInteresting:momentStats.results.reduce((n,x)=>n+Number(x.not_interesting),0),byStreamer:Object.fromEntries(momentStats.results.map(x=>[String(x.streamer_id),{total:Number(x.total),kept:Number(x.kept),edited:Number(x.edited),discarded:Number(x.discarded),manual:Number(x.manual),good:Number(x.good),missed:Number(x.missed),notInteresting:Number(x.not_interesting)}]))};
-  const [ratingSamples,storageTotals]=await Promise.all([
-   db.prepare("SELECT json_extract(signals,'$.rating') AS rating FROM clips WHERE owner=? AND created_at>? AND reason IN ('audio','chat','interval') AND json_extract(signals,'$.rating') IS NOT NULL ORDER BY created_at DESC LIMIT 300").bind(owner,new Date(Date.now()-30*86_400_000).toISOString()).all<{rating:number}>(),
-   db.prepare("SELECT (SELECT coalesce(sum(size),0) FROM clips WHERE owner=?) AS clips,(SELECT coalesce(sum(source_size),0) FROM clips WHERE owner=? AND source_key IS NOT NULL) AS sources,(SELECT coalesce(sum(size),0) FROM recordings WHERE owner=?) AS recordings,(SELECT coalesce(sum(size),0) FROM backgrounds WHERE owner=?) AS backgrounds,(SELECT coalesce(sum(size),0) FROM highlights WHERE owner=? AND file_key IS NOT NULL) AS highlights,(SELECT count(*) FROM clips WHERE owner=? AND file_key IS NOT NULL) AS storedClips,(SELECT count(*) FROM clips WHERE owner=?) AS totalClips").bind(owner,owner,owner,owner,owner,owner,owner).first<Record<string,number>>()
-  ]);
-  const storageUsage={...(storageTotals??{}),estimatedBytes:Number(storageTotals?.clips??0)+Number(storageTotals?.sources??0)+Number(storageTotals?.recordings??0)+Number(storageTotals?.backgrounds??0)+Number(storageTotals?.highlights??0)};
-  return Response.json({user:user.displayName,account,plan,autocutStats,ratingSamples:ratingSamples.results.map(x=>Number(x.rating)).filter(Number.isFinite),storageUsage,rejectReasons:Object.fromEntries(rr.results.map(x=>[x.reason,x.n])),
-   textStyles:ts.results.flatMap(x=>{try{return [{id:x.id,name:x.name,style:readTextStyle(JSON.parse(x.style))}];}catch{return [];}}),streamers,settings,events:e.results,engine,accounts:a.results.map(({options,...x})=>({...x,options:readOptions(options)})),posts:po.results,publishing:{zernio:keys.length>0||site,zernioSource:keys.length?"workspace":site?"site":null,zernioKeys:keys,canSaveKey:!!env.TOKEN_KEY,ai:aiCaptionsAvailable(env),socialCaptions:socialCaptionsAvailable(env)},clips:c.results.map(clipRowWith(viewProfiles(s.results))),moreClips:c.results.length===CLIPS_PAGE,storage:!!bucket(),backgrounds:(await db.prepare("SELECT id,name,size,duration,content_type,created_at FROM backgrounds WHERE owner=? ORDER BY created_at").bind(owner).all()).results,
-   // Whole-stream recordings (their heat strips load with GET /api/recordings/<id>) and clips asked for from them.
-   recordings:(await db.prepare("SELECT r.id,r.streamer_id,s.name AS streamer,r.title,r.started_at,r.ended_at,r.duration,r.size,r.state,r.error,r.preview_key IS NOT NULL AS preview,r.transcript_at IS NOT NULL AS transcript,r.upload_id IS NOT NULL AS uploading,r.expires_at,r.source_url FROM recordings r LEFT JOIN streamers s ON s.id=r.streamer_id AND s.owner=r.owner WHERE r.owner=? ORDER BY r.started_at DESC LIMIT 100").bind(owner).all<Record<string,unknown>>()).results.map(x=>({...x,preview:!!x.preview,uploading:!!x.uploading,transcript:!!x.transcript})),
-   highlights:(await db.prepare("SELECT id,title,state,size,duration,error,auto,clips,created_at FROM highlights WHERE owner=? ORDER BY created_at DESC LIMIT 20").bind(owner).all<{clips:string}>()).results.map(({clips,...h})=>({...h,clips:(JSON.parse(clips) as unknown[]).length})),
-   recordingRequests:(await db.prepare("SELECT id,recording_id,kind,start,end,count,state,error,clips,clip_id,created_at,updated_at FROM recording_requests WHERE owner=? ORDER BY created_at DESC LIMIT 200").bind(owner).all()).results,
-   // Viewers' Twitch clips waiting for a decision, being made, or that failed (the last 3 days), most viewed first.
-   viewerClipCandidates:(await db.prepare("SELECT clip_id,streamer_id,title,views,duration,creator,thumbnail,clip_created_at,moment_at,state,error,updated_at FROM viewer_clip_candidates INDEXED BY viewer_clip_candidates_owner_state WHERE owner=? AND state IN ('waiting','wanted','failed') AND created_at>=? ORDER BY views DESC LIMIT 100").bind(owner,new Date(Date.now()-3*86_400_000).toISOString()).all()).results,
-  },{headers:{"Cache-Control":"private, no-store"}});
+  return Response.json({user:user.displayName,account,plan,recordingNow:live.results.map(x=>x.streamer_id),streamers,settings,events:e.results,engine,accounts:a.results.map(({options,...x})=>({...x,options:readOptions(options)})),posts:po.results,publishing:{zernio:keys.length>0||site,zernioSource:keys.length?"workspace":site?"site":null,zernioKeys:keys,canSaveKey:!!env.TOKEN_KEY,ai:aiCaptionsAvailable(env),socialCaptions:socialCaptionsAvailable(env)},clips:c.results.map(clipRowWith(viewProfiles(s.results))),moreClips:c.results.length===CLIPS_PAGE,storage:!!bucket(),
+   ...await loadParts(db,owner,want)},{headers:{"Cache-Control":"private, no-store"}});
  }catch(error){console.error("Dashboard load failed",error);return Response.json({error:"We couldn't load your workspace. Please retry."},{status:503});}
 }
 export async function POST(request:Request){
