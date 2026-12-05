@@ -127,10 +127,6 @@ else ok("No GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET; Sign in with Google stays o
 const stripeReady = !!env.STRIPE_SECRET_KEY;
 if (stripeReady) ok("Stripe key present (" + (env.STRIPE_SECRET_KEY.startsWith("sk_live_") ? "live" : "test mode") + "); plans and billing will be on");
 else ok("No STRIPE_SECRET_KEY; plans and billing stay off (nothing is limited)");
-// The database usage alert (lib/d1-usage.ts): a read-only analytics token, never the deploy token, and the operator's webhook.
-const usageReady = !!(env.D1_USAGE_TOKEN && env.OPS_DISCORD_WEBHOOK);
-if (usageReady) ok("Database usage alerts on (Discord at 70%, 90% and 100% of the daily allowance)");
-else ok("No D1_USAGE_TOKEN / OPS_DISCORD_WEBHOOK; database usage alerts stay off (see DEPLOY.md)");
 if (publicMode) {
   if (!twitchReady && !googleReady) fail("CLIPFLOW_PUBLIC=1 needs Sign in with Twitch (TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET) or Google (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET): without Access nobody could sign in.");
   // Every workspace made through Access must have a sign-in (Twitch or Google) linked first, or its owner is locked
@@ -227,7 +223,7 @@ const deployConfig = {
   ...(env.CLIPFLOW_HOSTNAME && { routes: [{ pattern: env.CLIPFLOW_HOSTNAME, custom_domain: true }] }),
   d1_databases: [{ binding: "DB", database_name: dbName, database_id: db.uuid, migrations_dir: "../../drizzle" }],
   r2_buckets: bucketReady ? [{ binding: "BUCKET", bucket_name: bucketName }] : [],
-  vars: { ...built.vars, ...(publicMode ? { AUTH_MODE: "app" } : { AUTH_MODE: "access", CF_ACCESS_TEAM_DOMAIN: teamDomain, CF_ACCESS_AUD: dashboardApp.aud }), ...(env.CLIPFLOW_SIGNUPS && { CLIPFLOW_SIGNUPS: env.CLIPFLOW_SIGNUPS }), PUBLIC_URL: "https://" + host, WORKER_VERSION: pack.commit, ...(twitchReady && { TWITCH_CLIENT_ID: env.TWITCH_CLIENT_ID }), ...(googleReady && { GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID }), ...(usageReady && { CLOUDFLARE_ACCOUNT_ID: accountId, D1_DATABASE_ID: db.uuid, ...(env.D1_PLAN && { D1_PLAN: env.D1_PLAN }) }) },
+  vars: { ...built.vars, ...(publicMode ? { AUTH_MODE: "app" } : { AUTH_MODE: "access", CF_ACCESS_TEAM_DOMAIN: teamDomain, CF_ACCESS_AUD: dashboardApp.aud }), ...(env.CLIPFLOW_SIGNUPS && { CLIPFLOW_SIGNUPS: env.CLIPFLOW_SIGNUPS }), PUBLIC_URL: "https://" + host, WORKER_VERSION: pack.commit, ...(twitchReady && { TWITCH_CLIENT_ID: env.TWITCH_CLIENT_ID }), ...(googleReady && { GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID }) },
   // The publisher runs once a minute.
   triggers: { crons: ["* * * * *"] },
 };
@@ -243,7 +239,7 @@ wrangler(["deploy", "--config", deployConfigPath], auth);
 console.log("\nUploading secrets…");
 const secretsFile = join(root, "dist/server/secrets.json");
 try {
-  writeFileSync(secretsFile, JSON.stringify({ TOKEN_KEY: env.TOKEN_KEY, MEDIA_KEY: env.MEDIA_KEY, ...(zernioReady && { ZERNIO_API_KEY: env.ZERNIO_API_KEY }), ...(twitchReady && { TWITCH_CLIENT_SECRET: env.TWITCH_CLIENT_SECRET }), ...(googleReady && { GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET }), ...(stripeReady && { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET }), ...(usageReady && { D1_USAGE_TOKEN: env.D1_USAGE_TOKEN, OPS_DISCORD_WEBHOOK: env.OPS_DISCORD_WEBHOOK }) }));
+  writeFileSync(secretsFile, JSON.stringify({ TOKEN_KEY: env.TOKEN_KEY, MEDIA_KEY: env.MEDIA_KEY, ...(zernioReady && { ZERNIO_API_KEY: env.ZERNIO_API_KEY }), ...(twitchReady && { TWITCH_CLIENT_SECRET: env.TWITCH_CLIENT_SECRET }), ...(googleReady && { GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET }), ...(stripeReady && { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET }) }));
   wrangler(["secret", "bulk", secretsFile, "--config", deployConfigPath], auth);
 } finally { rmSync(secretsFile, { force: true }); }
 
