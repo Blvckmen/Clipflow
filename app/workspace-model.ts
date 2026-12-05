@@ -21,6 +21,10 @@ export type Settings=typeof defaults;
 export type Review="pending"|"approved"|"rejected";
 export type ClipQuality={sourceWidth:number;sourceHeight:number;sourceHasAudio:boolean;outputWidth?:number;outputHeight?:number;blackFrames?:boolean|null};
 export type Clip={id:string;streamer_id:string;streamer:string|null;created_at:string;duration:number;captions:boolean;size:number;stored:boolean;review:Review;reason:string|null;moment_feedback:"good"|"missed"|"not_interesting"|null;evidence?:string[];moment_rating?:number|null;quality?:ClipQuality|null;qualityWarnings?:string[];editable:boolean;source_stored:boolean;render_state:string|null;render_error:string|null;rendered_at:string|null;edit_rev:number;thumb_rev?:number|null;score?:number;scoreWhy?:string|null;post_caption?:string|null;targets?:Record<string,Post["state"]>};
+// AutoCut from the editor: the same streamer's other clips from within 8 hours of this one (most likely the same
+// stream) that still have their editable source, nearest first, up to 19 so the montage stays within 20 clips.
+export const streamClips=(clips:Clip[],id:string)=>{const me=clips.find(c=>c.id===id);if(!me)return [];const at=Date.parse(me.created_at),near=(c:Clip)=>Math.abs(Date.parse(c.created_at)-at);
+ return clips.filter(c=>c.id!==id&&c.streamer_id===me.streamer_id&&c.source_stored&&c.editable&&near(c)<=8*3600e3).sort((x,y)=>near(x)-near(y)).slice(0,19);};
 export type ClipFilter="all"|Review;
 export const reviewFilters:Record<ClipFilter,string>={pending:"Needs review",approved:"Approved",rejected:"Rejected",all:"All"};
 export const reasonLabels:Record<string,string>={command:"!clip in chat",chat:"Chat spike",audio:"Loudest moment",interval:"Timestamp interval",marker:"Marked live",best:"Best of a recording",manual:"Picked from a recording",viewer:"Viewer's Twitch clip",crowd:"Viewers clipped it live",event:"Gift, bits or raid",autocut:"AutoCut montage"};

@@ -38,6 +38,9 @@ export async function GET(request:Request){
  const opts=options.safeParse({mode:q.get("mode")??"montage",length:Number(q.get("length")??15),pace:q.get("pace")??"balanced"});
  if(!opts.success)return Response.json({error:"Choose a mode, length and pace."},{status:400});
  const clips=await usableClips(db,user.userId,ids);
+ // &trim=<id>,<start>,<end>: the editor's trim on screen (saved or not) for that clip, in place of its saved one.
+ const [tid,ts,te]=(q.get("trim")??"").split(","),start=Number(ts),end=Number(te),own=clips.find(c=>c.id===tid);
+ if(own&&ts&&te&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end<=600&&end-start>=0.5)own.trim={start,end};
  if(clips.length<AUTOCUT.minClips)return Response.json({error:"These clips no longer have their original video, so AutoCut can't use them."},{status:400});
  const plans=[0,1].map(v=>planAutocut(clips,opts.data,v));
  return Response.json({plans,clips:clips.map(c=>({id:c.id,streamer:c.streamer}))},{headers});

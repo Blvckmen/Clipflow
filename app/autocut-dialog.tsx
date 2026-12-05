@@ -24,7 +24,11 @@ function Chips({ label, options, value, onChange, off = [] }: { label: string; o
 // The lengths too long for this footage (a clip is never repeated to fill one). Unknown durations don't limit anything.
 const tooLong = (clips: Thumb[]) => { const total = clips.reduce((t, c) => t + (c.duration ?? Infinity), 0); return AUTOCUT.lengths.filter(n => n > total).map(String); };
 
-export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (title: string) => void }) {
+// From the editor: `trim` plans one clip from the trim on screen (saved or not) instead of its saved one, and `more`
+// (that streamer's other clips from around then) can be added with one button to make a montage instead.
+export function AutocutDialog({ clips: given, onMade, trim, more = [] }: { clips: Thumb[]; onMade: (title: string) => void; trim?: { clip: string; start: number; end: number }; more?: Thumb[] }) {
+  const [withMore, setWithMore] = useState(false);
+  const clips = withMore ? [...given, ...more].slice(0, AUTOCUT.maxClips) : given;
   const fits = AUTOCUT.lengths.map(String).filter(n => !tooLong(clips).includes(n));
   const [mode, setMode] = useState("montage"), [chosen, setLength] = useState(fits.includes("30") ? "30" : fits.at(-1) ?? "15"), [pace, setPace] = useState("balanced"), [transition, setTransition] = useState("cut");
   const [left, setLeft] = useState<string[]>([]), [pick, setPick] = useState(0);
@@ -35,10 +39,11 @@ export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (titl
   // The chosen length, or the longest that fits once clips are left out.
   const off = tooLong(clips.filter(c => ids.includes(c.id)));
   const length = off.includes(chosen) ? AUTOCUT.lengths.map(String).filter(n => !off.includes(n)).at(-1) ?? "15" : chosen;
-  const key =[mode, length, pace, ids.join(",")].join("|");
+  const trimParam = trim && ids.includes(trim.clip) ? [trim.clip, trim.start, trim.end].join(",") : "";
+  const key =[mode, length, pace, ids.join(","), trimParam].join("|");
   useEffect(() => {
     let live = true;
-    const q = new URLSearchParams({ clips: ids.join(","), mode, length, pace });
+    const q = new URLSearchParams({ clips: ids.join(","), mode, length, pace, ...(trimParam && { trim: trimParam }) });
     fetch("/api/autocuts?" + q).then(async r => { const body = await r.json().catch(() => ({})) as { plans?: Plan[]; error?: string }; if (live) setResult({ key, ...(r.ok ? { plans: body.plans } : { error: body.error ?? "Couldn't plan this montage." }) }); })
       .catch(() => { if (live) setResult({ key, error: "Couldn't reach Clipflow." }); });
     return () => { live = false; };
@@ -82,6 +87,7 @@ export function AutocutDialog({ clips, onMade }: { clips: Thumb[]; onMade: (titl
           </div>
         </figure>; })}
     </div>
+    {more.length > 0 && <button type="button" className="text-button" onClick={() => { setWithMore(!withMore); setLeft([]); setOrder(null); }}>{withMore ? "Just this clip" : "Add " + more.length + " more clip" + (more.length === 1 ? "" : "s") + " from this stream"}</button>}
     {left.length > 0 && <button type="button" className="text-button" onClick={() => { setLeft([]); setOrder(null); }}>Put back {left.length} left-out clip{left.length === 1 ? "" : "s"}</button>}
     {short && <p className="form-error" role="alert">This can&apos;t be cut to {length}s. Try another length or more clips.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}

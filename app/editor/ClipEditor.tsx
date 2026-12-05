@@ -3,7 +3,7 @@
 // layout and caption code (worker/edit.mjs) the worker renders with; the timeline under it shows every layer on one
 // scale. Saving stores the edit (and a saved version of it); the worker re-renders it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Loader2, Redo2, RotateCcw, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Redo2, RotateCcw, Scissors, Undo2, X } from "lucide-react";
 import { DEFAULT_SPLIT, HOOK_DEFAULT, MAX_CLIP, MIN_CLIP, canvas as frameSize, chatWindows, cues, splitAreas, timeline } from "../../worker/edit.mjs";
 import { apiFetch, readJson } from "../../lib/read-json.mjs";
 import { Stage } from "./Stage";
@@ -12,15 +12,19 @@ import { CutFrame } from "./steps/CutFrame";
 import { Text, type TextPanel } from "./steps/Text";
 import { Extras } from "./steps/Extras";
 import { Review } from "./steps/Review";
+import { AutocutDialog } from "../autocut-dialog";
 import { backgroundChoice, type BgClip, type BgVideo } from "./backgrounds";
 import { STEPS, clamp, type Bundle, type Change, type Edit, type Split, type Step, type Tools, type Word } from "./types";
 import type { OutputQuality } from "../../lib/clipflow";
 
 export type { Edit } from "./types";
 const TIMELINE_KEY = "clipflow.editor.timeline";
+// A clip as the AutoCut dialog shows it (app/autocut-dialog.tsx).
+type AutocutClip = { id: string; edit_rev: number; thumb_rev?: number | null; render_state: string | null; streamer: string | null; duration?: number };
 
-// `onCopied`: a copy of this clip was made (Make a copy); the workspace opens it.
-export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQuality="standard" }: { clipId: string; onClose: () => void; onSaved: (message: string) => void; onCopied?: (id: string, message: string) => void; outputQuality?:OutputQuality }) {
+// `onCopied`: a copy of this clip was made (Make a copy); the workspace opens it. `onAutocut`: an AutoCut of this clip
+// (from the trim on screen) was queued; `autocutMore`: the streamer's other clips from around then, to add to it.
+export default function ClipEditor({ clipId, onClose, onSaved, onCopied, onAutocut, autocutMore = [], outputQuality="standard" }: { clipId: string; onClose: () => void; onSaved: (message: string) => void; onCopied?: (id: string, message: string) => void; onAutocut?: (title: string) => void; autocutMore?: AutocutClip[]; outputQuality?:OutputQuality }) {
   const [bundle, setBundle] = useState<Bundle | null>(null), [error, setError] = useState(""), [saving, setSaving] = useState(false), [copying, setCopying] = useState(false);
   const [edit, setEditState] = useState<Edit | null>(null), [past, setPast] = useState<Edit[]>([]), [future, setFuture] = useState<Edit[]>([]);
   const [step, setStep] = useState<Step>("cut"), [panel, setPanel] = useState<TextPanel>("subtitles"), [time, setTime] = useState(0), [saveStyle, setSaveStyle] = useState(false), [restored, setRestored] = useState<number | null>(null);
@@ -32,6 +36,8 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
     return saved ? saved === "folded" : window.matchMedia("(max-width: 900px)").matches;
   });
   const toggleTimeline = useCallback(() => setTimelineFolded(f => { try { window.localStorage.setItem(TIMELINE_KEY, f ? "open" : "folded"); } catch { /* private mode */ } return !f; }), []);
+  const [autocut, setAutocut] = useState(false), [notice, setNotice] = useState(""), autocutBox = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = autocutBox.current; if (!d) return; if (autocut && !d.open) d.showModal(); else if (!autocut && d.open) d.close(); }, [autocut]);
   const video = useRef<HTMLVideoElement>(null), editRef = useRef<Edit | null>(null), lastPush = useRef({ at: 0, key: "" });
 
   useEffect(() => {
@@ -108,7 +114,7 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
   // ctrl+shift+z undo and redo.
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.target instanceof Element && ev.target.closest("input,textarea,select")) return;
+      if (ev.target instanceof Element && ev.target.closest("input,textarea,select,dialog")) return;
       if (ev.key === " ") { ev.preventDefault(); toggle(); }
       else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
       else if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -155,12 +161,14 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
         <button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 size={17} /></button>
         <button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 size={17} /></button>
         <button className="icon-button" aria-label="Discard changes" title="Discard changes" disabled={!dirty} onClick={() => { if (!opened) return; setPast(p => [...p, edit]); setFuture([]); setEditState(JSON.parse(opened)); setRestored(null); }}><RotateCcw size={16} /></button>
+        {onAutocut && <button className="secondary" disabled={!!bundle.pruned || !bundle.sourceStored} title={bundle.pruned || !bundle.sourceStored ? "This clip's editable copy isn't stored, so AutoCut can't use it" : "A tighter version of this clip, or a montage with the stream's other clips. Made as a new clip."} onClick={() => { setNotice(""); setAutocut(true); }}><Scissors size={15} />AutoCut</button>}
         {dirty && !saving && <span className="unsaved-dot" title="Changes not saved yet">{restored !== null ? "Older version" : "Unsaved"}</span>}
         <button className="primary" disabled={saving || !!bundle.pruned || (!dirty && !saveStyle)} title={bundle.pruned ? "This clip's editable copy was removed to save storage" : !dirty && !saveStyle ? "Nothing to save yet" : "Save and re-render the clip"} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}Save &amp; render</button>
       </div>
     </header>
     <nav className="step-bar" aria-label="Editor steps">{STEPS.map((s, i) => <button key={s.id} type="button" className={step === s.id ? "active" : ""} aria-current={step === s.id ? "step" : undefined} onClick={() => setStep(s.id)}><span className="step-n">{i + 1}</span>{s.label}</button>)}</nav>
     {error && <div className="error editor-error" role="alert">{error}</div>}
+    {notice && <div className="notice editor-error" role="status"><p>{notice}</p></div>}
     {!bundle.sourceStored && <div className="notice editor-error"><p>{bundle.pruned ? "This clip's editable copy was removed on " + bundle.pruned + " to save storage, so it can't be re-edited. The finished clip still posts." : "The editable source isn't in clip storage yet, so the preview can't play."}</p></div>}
     <div className="editor-body">
       <Stage bundle={bundle} edit={edit} editRef={editRef} change={change} video={video} cues={cueList} chat={chatList} tl={tl} placing={placing} bgPreview={bg.preview} bgIsImage={bg.previewIsImage} hasBackgrounds={backgrounds.length > 0} onTime={setTime} />
@@ -173,6 +181,11 @@ export default function ClipEditor({ clipId, onClose, onSaved, onCopied, outputQ
         </div>
       </section>
     </div>
+    {onAutocut && <dialog ref={autocutBox} tabIndex={-1} onCancel={() => setAutocut(false)} onClose={() => setAutocut(false)} onClick={e => { if (e.target === autocutBox.current) setAutocut(false); }}>
+      <div className="modal-top"><span className="eyebrow">AUTOCUT</span><button className="icon-button" aria-label="Close AutoCut" onClick={() => setAutocut(false)}><X size={20} /></button></div>
+      {autocut && <AutocutDialog clips={[{ id: clipId, edit_rev: bundle.rev, render_state: bundle.render.state, streamer: bundle.streamer, duration: edit.trim.end - edit.trim.start }]} trim={{ clip: clipId, ...edit.trim }} more={autocutMore}
+        onMade={title => { setAutocut(false); setNotice(title + ": your PC will make it next, as a new clip. It's under Montages in the library."); onAutocut(title); }} />}
+    </dialog>}
     <Timeline bundle={bundle} edit={edit} change={change} setTrim={setTrim} seek={seek} time={time} cues={cueList} words={words} cuts={tl?.cuts ?? []} collapsed={timelineFolded} onToggle={toggleTimeline} />
   </div>;
 }
