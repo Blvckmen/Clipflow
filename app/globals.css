@@ -1362,3 +1362,8 @@ button.account-streamers{max-width:none;justify-self:start}
 .autopilot-choice small{display:block;font-size:12px;color:var(--muted)}
 .autopilot-preview{margin:0;padding:10px 12px;border-radius:8px;background:#141a20;font-size:13px;color:#c2cbd6}
 @media(max-width:640px){.autopilot-choices{grid-template-columns:1fr}}
+.coverage-lane-totals{font-size:11px;color:#9aa6b4}.coverage-lane-bad{color:#f1bdc0}
+.channel-results{border-top:1px solid var(--border);padding-top:10px;display:grid;gap:4px}
+.channel-results-head{display:flex;align-items:center;justify-content:space-between}.channel-results-head .text-button{padding:0;color:var(--lime)}
+.channel-results-facts{margin:0;font-size:13px;color:#c2cbd6}.channel-results-facts strong{color:var(--text);font-weight:600}
+.channel-results-finding{margin:0;font-size:12px;color:#b9c4d0;line-height:1.5}.channel-results-finding .tag{margin-right:4px}
