@@ -104,8 +104,10 @@ export async function runPublisher(env: Env, now = Date.now()) {
     }
   }
   // Every account of these workspaces has now looked at their flagged clips: clear the flags set before this run.
+  // INDEXED BY: left alone, SQLite walks every clip of these owners (clips_owner_reviewed, about 300 rows a run and over
+  // half of all D1 reads on 2026-12-05) instead of the few flagged ones in the partial clips_queue_check index.
   const done = [...owners].filter(o => !unfinished.has(o));
-  if (done.length) await env.DB.prepare("UPDATE clips SET queue_check=NULL WHERE queue_check IS NOT NULL AND queue_check<=? AND owner IN (SELECT value FROM json_each(?))").bind(runStarted, JSON.stringify(done)).run();
+  if (done.length) await env.DB.prepare("UPDATE clips INDEXED BY clips_queue_check SET queue_check=NULL WHERE queue_check IS NOT NULL AND queue_check<=? AND owner IN (SELECT value FROM json_each(?))").bind(runStarted, JSON.stringify(done)).run();
 }
 
 function zernioAdapter(config: Connection, account: AccountRow): Adapter {
