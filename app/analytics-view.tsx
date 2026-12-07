@@ -1,7 +1,7 @@
 "use client";
 // The Analytics page: how posts are doing on the platforms (views, likes, comments, from Zernio about hourly) and
 // what Clipflow did (clips captured and reviewed, posts published), overall, per streamer and per account.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 
 type Num = number | null;
@@ -58,6 +58,10 @@ function WhatWorks({ insights }: { insights: NonNullable<Analytics["insights"]> 
 }
 
 export function AnalyticsView({ analytics, hasAccounts, brand, platformName, onConnect }: { analytics: Analytics | null; hasAccounts: boolean; brand: (name: string) => ReactNode; platformName: (p: string) => string; onConnect: () => void }) {
+  // Channels with nothing captured or posted yet are folded away, so a long Channels list isn't a page of zeros.
+  const [allStreamers, setAllStreamers] = useState(false);
+  const active = analytics?.streamers.filter(s => s.clips || s.posts) ?? [], quiet = (analytics?.streamers.length ?? 0) - active.length;
+  const streamerRows = allStreamers || !active.length ? analytics?.streamers ?? [] : active;
   if (!analytics?.totals || !analytics.clips) return <section className="panel"><div className="empty tall"><h3>Loading analytics…</h3></div></section>;
   const t = analytics.totals, c = analytics.clips;
   const engagement = t.views ? ((t.likes ?? 0) + (t.comments ?? 0) + (t.shares ?? 0) + (t.saves ?? 0)) / t.views : null;
@@ -99,8 +103,8 @@ export function AnalyticsView({ analytics, hasAccounts, brand, platformName, onC
 
     <div className="analytics-grid">
       <section className="panel analytics-table"><div className="panel-heading"><div><h2>By streamer</h2><p>Which channels make the clips that do well</p></div></div>
-        {analytics.streamers.length ? <div className="table-scroll"><table><thead><tr><th>Streamer</th><th className="num">Clips</th><th className="num">Accepted</th><th className="num">Posts</th><th className="num">Views</th><th className="num">Views per post</th></tr></thead>
-          <tbody>{analytics.streamers.map(s => <tr key={s.id}><td><span className="inline-brand">{brand(s.platform)}<strong>{s.name}</strong></span></td><td className="num">{s.clips}</td><td className="num">{s.approved}</td><td className="num">{s.posts}</td><td className="num">{full(s.views)}</td><td className="num">{s.posts && s.views !== null ? full(Math.round(s.views / s.posts)) : "—"}</td></tr>)}</tbody></table></div>
+        {analytics.streamers.length ? <><div className="table-scroll"><table><thead><tr><th>Streamer</th><th className="num">Clips</th><th className="num">Accepted</th><th className="num">Posts</th><th className="num">Views</th><th className="num" title="Views per post">Per post</th></tr></thead>
+          <tbody>{streamerRows.map(s => <tr key={s.id}><td><span className="inline-brand">{brand(s.platform)}<strong>{s.name}</strong></span></td><td className="num">{s.clips}</td><td className="num">{s.approved}</td><td className="num">{s.posts}</td><td className="num">{full(s.views)}</td><td className="num">{s.posts && s.views !== null ? full(Math.round(s.views / s.posts)) : "—"}</td></tr>)}</tbody></table></div>{active.length > 0 && quiet > 0 && <button type="button" className="text-button analytics-more" onClick={() => setAllStreamers(v => !v)}>{allStreamers ? "Hide channels with no clips yet" : "Show " + quiet + " more channel" + (quiet === 1 ? "" : "s") + " with no clips yet"}</button>}</>
           : <div className="empty"><p>No streamers yet.</p></div>}
       </section>
       <section className="panel analytics-table"><div className="panel-heading"><div><h2>By account</h2><p>How each account is doing</p></div></div>
