@@ -4,12 +4,13 @@
 import { clipKey, highlightKey, sourceKey } from "../db/raw";
 import { removeRecordingFiles } from "./recordings";
 import { stripe } from "./stripe.mjs";
+import { setupTestKey } from "./setup-test.mjs";
 
 // Every table holding a workspace's rows (each has an owner column), children before parents for deleting.
 export const OWNER_TABLES = [
   "clip_versions", "clip_translations", "clip_retries", "posts", "streamer_accounts", "viewer_clip_candidates", "recording_requests", "live_clip_marks", "recording_uploads",
   "recordings", "highlights", "autocuts", "backgrounds", "text_styles", "clips", "accounts", "zernio_keys", "streamers", "events", "billing",
-  "pairing_codes", "worker_tokens", "auth_identities", "sessions", "page_views", "live_sessions", "preferences",
+  "pairing_codes", "worker_tokens", "auth_identities", "sessions", "page_views", "live_sessions", "setup_tests", "preferences",
 ] as const;
 // Team review (lib/team.mjs): rows that belong to a person either as the workspace's owner or as a clipper on someone
 // else's team, by these columns. A person's reactions and reaction takes (their camera and voice) go with them wherever
@@ -63,6 +64,8 @@ export async function deleteWorkspace(env: Env, db: D1Database, store: R2Bucket 
     for (const t of await all<{ file_key: string | null }>("SELECT file_key FROM clip_translations WHERE owner=?")) if (t.file_key) keys.push(t.file_key);
     for (const h of await all<{ id: string; file_key: string | null }>("SELECT id,file_key FROM highlights WHERE owner=?")) keys.push(h.file_key ?? highlightKey(h.id));
     for (const b of await all<{ key: string | null }>("SELECT key FROM backgrounds WHERE owner=?")) if (b.key) keys.push(b.key);
+    // The last setup test's clip (lib/setup-test.mjs).
+    keys.push(setupTestKey(owner));
     // Thumbnails are kept under the owner's own prefix.
     for (let cursor: string | undefined; ;) {
       const listed = await store.list({ prefix: "thumbs/" + owner + "/", cursor });

@@ -5,6 +5,7 @@ import { workerOwner } from "../../../../lib/worker-auth";
 import { automationAllowed } from "../../../../lib/billing";
 import { readStreamerViewerClips, readViewerClips } from "../../../../lib/viewer-clips.mjs";
 import { effectiveStatus, readSchedule } from "../../../../lib/schedule.mjs";
+import { PICKUP_MS } from "../../../../lib/setup-test.mjs";
 export const dynamic="force-dynamic";
 const parse=(json:unknown)=>{try{return typeof json==="string"?JSON.parse(json):null;}catch{return null;}};
 // A streamer's own transcription, subtitles and hook choices (only true/false values; anything else follows the workspace).
@@ -50,6 +51,9 @@ export async function GET(request:Request){
   const feedback=Object.fromEntries(feedbackRows.results.map(x=>[x.streamer_id,{good:x.good??0,missed:x.missed??0,notInteresting:x.not_interesting??0,accepted:x.accepted??0,rejected:x.rejected??0,edited:x.edited??0}]));
   const markExpiry=new Date(Date.now()-10*60_000).toISOString();
   await db.prepare("DELETE FROM live_clip_marks WHERE owner=? AND state='queued' AND created_at<?").bind(owner,markExpiry).run();
+  // A setup test asked for from Connect worker (lib/setup-test.mjs) and not picked up yet; one that waited longer than
+  // PICKUP_MS already reads as failed in the dashboard, so it is not started late.
+  const setupTest=await db.prepare("SELECT id,url FROM setup_tests WHERE owner=? AND state='queued' AND updated_at>?").bind(owner,new Date(Date.now()-PICKUP_MS).toISOString()).first<{id:string;url:string}>();
   const liveClipMarks=(await db.prepare("SELECT id,streamer_id,requested_at FROM live_clip_marks WHERE owner=? AND state='queued' ORDER BY created_at LIMIT 50").bind(owner).all<{id:string;streamer_id:string;requested_at:string}>()).results;
   // A workspace whose trial or plan has ended reads as paused (nothing recorded or made, what's queued kept) until a
   // plan is chosen. Only with billing on, and a failed check runs as usual (lib/billing.ts).
@@ -72,6 +76,7 @@ export async function GET(request:Request){
    twitchApp:!!((env as {TWITCH_CLIENT_ID?:string}).TWITCH_CLIENT_ID&&(env as {TWITCH_CLIENT_SECRET?:string}).TWITCH_CLIENT_SECRET),
    worker:readWorkerSettings(p?.worker_settings),workerRev:workerSettingsRev(readWorkerSettings(p?.worker_settings)),
    streamers:s.results.map(x=>({id:x.id,url:x.url,status:effectiveStatus(x.status,readSchedule(x.schedule),heartbeatNow),style:parse(x.style),captureMode:x.capture_mode??"clip",text:clipText(x.clip_text),viewerClips:readStreamerViewerClips(x.viewer_clips),dailyLimit:x.daily_limit??null,intervalSeconds:x.interval_seconds??null,duration:x.clip_duration??null,outputQuality:x.output_quality??null,momentPreset:x.moment_preset??null,momentSensitivity:x.moment_sensitivity??null,clipCooldownSeconds:x.clip_cooldown_seconds??null,leadInSeconds:x.lead_in_seconds??null,tailOutSeconds:x.tail_out_seconds??null,feedback:feedback[x.id]??{good:0,missed:0,notInteresting:0},...chatWeightOf(x.learned,p?.learn)})),
+   setupTest:setupTest?{id:setupTest.id,url:setupTest.url}:null,
    liveClipMarks:liveClipMarks.map(x=>({id:x.id,streamerId:x.streamer_id,requestedAt:x.requested_at})),
    recordingDays:(p?.recording_days as number|undefined)??defaults.recordingDays,importClips:(p?.import_clips as number|undefined)??defaults.importClips,viewerClips:readViewerClips(p?.viewer_clips),
    viewerClipPicks:vc.results.map(x=>({id:x.clip_id,streamerId:x.streamer_id,title:x.title,duration:x.duration,views:x.views,createdAt:x.clip_created_at,videoId:x.video_id,vodOffset:x.vod_offset})),clipCommand:(p?.clip_command as string|undefined)??defaults.clipCommand,recordings:rec.results.map(x=>x.id),

@@ -435,6 +435,13 @@
       "when": 1796803200000,
       "tag": "0061_live_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "6",
+      "when": 1796889600000,
+      "tag": "0062_setup_tests",
+      "breakpoints": true
     }
   ]
 }
