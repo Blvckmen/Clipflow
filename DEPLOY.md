@@ -116,6 +116,11 @@ In every mode a Clipflow session cookie (Sign in with Twitch) is checked first.
 Data is stored per Access user. A deployment on Cloudflare starts with an empty database;
 it does not share data with a Codex Sites deployment.
 
+Every query is limited to the signed-in workspace (or, for the worker API, the token's workspace).
+`tests/isolation.test.mjs` checks this with two workspaces: the second can't list, read or change the
+first's clip or channel. Run it against a local dev server, whose sign-in has a second user
+(`/signin-with-chatgpt?as=2`): `npm run dev -- --port 5199`, then `node --test tests/isolation.test.mjs`.
+
 ### Sign in with Twitch, and opening sign-ups
 
 Sign in with Twitch uses the site's Twitch app (`TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`). In
