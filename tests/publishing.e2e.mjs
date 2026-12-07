@@ -86,12 +86,14 @@ before(async () => {
   // stalled requests for ~5 minutes and answered some with a bare 503 (Nov 2026: Plans, This PC, uploads, pairing),
   // none of which happens here.
   if(process.env.E2E_WRANGLER !== "1") {
-    const { Miniflare } = await import("miniflare");
+    // Miniflare 5 takes its options in a new shape; convertV4MiniflareOptions turns these (one Worker, its bindings,
+    // and one persistence root holding d1/ and r2/ as before) into it.
+    const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
     const { resolve } = await import("node:path");
     const {readdirSync}=await import("node:fs");
     const modules=["index.js",...readdirSync("dist/server",{recursive:true}).filter(p=>/\.m?js$/.test(p)&&p!=="index.js")].map(p=>({type:"ESModule",path:resolve("dist/server",p)}));
     const persist=resolve(process.env.E2E_PERSIST_DIR || ".wrangler/state", "v3");
-    directRuntime=new Miniflare({port,host:"127.0.0.1",modules,modulesRoot:resolve("dist/server"),compatibilityDate:"2026-05-15",compatibilityFlags:["nodejs_compat"],bindings:vars,d1Databases:{DB:"00000000-0000-4000-8000-000000000000"},d1Persist:resolve(persist,"d1"),r2Buckets:{BUCKET:"site-creator-r2"},r2Persist:resolve(persist,"r2")});
+    directRuntime=new Miniflare(convertV4MiniflareOptions({port,host:"127.0.0.1",modules,modulesRoot:resolve("dist/server"),compatibilityDate:"2026-05-15",compatibilityFlags:["nodejs_compat"],bindings:vars,d1Databases:{DB:"00000000-0000-4000-8000-000000000000"},r2Buckets:{BUCKET:"site-creator-r2"},resourcePersistencePath:persist}));
     await directRuntime.ready;
   } else {
   dev = spawn(process.execPath, ["--import", "./scripts/sites-env.mjs", "./node_modules/wrangler/bin/wrangler.js", "dev", "--config", "dist/server/wrangler.json", "--local", "--persist-to", process.env.E2E_PERSIST_DIR || ".wrangler/state", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0", ...Object.entries(vars).flatMap(([k, v]) => ["--var", k + ":" + v])], { cwd: root, stdio: process.env.E2E_DEV_LOG ? ["ignore", openSync(process.env.E2E_DEV_LOG, "w"), "pipe"] : "ignore", env: { ...process.env, CI: "true" } });
@@ -624,11 +626,14 @@ test("a pairing code gives a PC a worker token once, and replaces the earlier to
   const config = token => fetch(base + "/api/worker/config", { headers: { authorization: "Bearer " + token } });
   const old = (await as({ action: "token" })).body.token;
   assert.equal((await config(old)).status, 200);
-  const first = (await as({ action: "pairCode" })).body;
+  // That PC is connected now, so pairing another (which cuts it off) is confirmed first.
+  const asked = await as({ action: "pairCode" });
+  assert.deepEqual([asked.status, asked.body.needsConfirm, asked.body.pairCode], [409, true, undefined]);
+  const first = (await as({ action: "pairCode", confirm: true })).body;
   assert.match(first.pairCode, /^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
   assert.ok(Date.parse(first.pairExpires) > Date.now() + 9 * 60_000, "valid for about 10 minutes");
   // A newer code replaces it.
-  const second = (await as({ action: "pairCode" })).body;
+  const second = (await as({ action: "pairCode", confirm: true })).body;
   assert.equal((await redeem(first.pairCode)).status, 400, "the replaced code no longer works");
   assert.equal((await redeem("2222-2222")).status, 400);
   assert.equal((await redeem("not a code")).status, 400);

@@ -235,11 +235,15 @@ test("connecting an account from Clipflow goes through the platform sign-in and 
   const start = await fetch(base + "/api/connections/zernio/start?platform=youtube&streamer=" + streamer.id, { headers: who, redirect: "manual" });
   assert.equal(start.status, 302);
   const cookie = start.headers.get("set-cookie").split(";")[0];
-  assert.match(cookie, new RegExp("^zn_connect=" + streamer.id + "\\.[0-9a-f-]{36}$"), "streamer and key travel in the cookie");
+  // A one-time state (also on the way back) binds the return to this browser; the streamer and key travel with it.
+  const [, state] = new RegExp("^zn_connect=([0-9a-f]{64})\\." + streamer.id + "\\.[0-9a-f-]{36}$").exec(cookie) ?? [];
+  assert.ok(state, "state, streamer and key travel in the cookie: " + cookie);
   // The platform's sign-in page (fake) adds the account and sends the browser back with its id.
   const signin = await fetch(start.headers.get("location"), { redirect: "manual" });
   const callback = signin.headers.get("location");
-  assert.match(callback, /^http:\/\/127\.0\.0\.1:\d+\/api\/connections\/zernio\/callback\?connected=youtube&profileId=prof-1&accountId=acc-new-\d+&username=new_youtube$/);
+  assert.match(callback, new RegExp("^http://127\\.0\\.0\\.1:\\d+/api/connections/zernio/callback\\?state=" + state + "&connected=youtube&profileId=prof-1&accountId=acc-new-\\d+&username=new_youtube$"));
+  const forged = await fetch(callback, { headers: who, redirect: "manual" });
+  assert.match(decodeURIComponent(forged.headers.get("location")), /connect_error=The account connection could not be verified/, "without this browser's cookie the return is refused");
   const done = await fetch(callback, { headers: { ...who, cookie }, redirect: "manual" });
   assert.match(done.headers.get("location"), /\/\?connected=youtube&account=new_youtube$/);
   assert.match(done.headers.get("set-cookie"), /zn_connect=;.*Max-Age=0/, "the cookie is cleared");
@@ -253,8 +257,9 @@ test("connecting an account from Clipflow goes through the platform sign-in and 
 test("a cancelled sign-in returns with its reason and adds nothing", async () => {
   const before = (await dash()).body.accounts.length;
   const start = await fetch(base + "/api/connections/zernio/start?platform=tiktok", { headers: who, redirect: "manual" });
+  const cookie = start.headers.get("set-cookie").split(";")[0];
   const signin = await fetch(start.headers.get("location") + "&deny=1", { redirect: "manual" });
-  const done = await fetch(signin.headers.get("location"), { headers: who, redirect: "manual" });
+  const done = await fetch(signin.headers.get("location"), { headers: { ...who, cookie }, redirect: "manual" });
   assert.match(decodeURIComponent(done.headers.get("location")), /connect_error=The user cancelled/);
   assert.equal((await dash()).body.accounts.length, before);
   const bad = await fetch(base + "/api/connections/zernio/start?platform=myspace", { headers: who, redirect: "manual" });
