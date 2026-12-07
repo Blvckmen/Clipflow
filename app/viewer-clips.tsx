@@ -45,7 +45,7 @@ export function StreamerViewerClips({ value, onChange, ws }: { value: ViewerClip
       <option value="workspace">Workspace setting ({ws.importClips > 0 ? "on, " + ws.importClips.toLocaleString() + "+ views" : "off"})</option><option value="on">On for this streamer</option><option value="off">Off for this streamer</option>
     </select></label>
     {on && <div className="viewer-clip-grid">
-      <label>Fewest views<input inputMode="numeric" value={value.minViews ?? ""} placeholder={String(minViews)} onChange={e => { const n = Number(e.target.value); num("minViews", e.target.value.trim() && Number.isInteger(n) && n >= 1 && n <= 100000 ? String(n) : ""); }} />
+      <label>Fewest views<input inputMode="numeric" data-emoji="off" value={value.minViews ?? ""} placeholder={String(minViews)} onChange={e => { const n = Number(e.target.value); num("minViews", e.target.value.trim() && Number.isInteger(n) && n >= 1 && n <= 100000 ? String(n) : ""); }} />
         <small>{value.minViews ? "Its own." : mode === "on" && !(ws.importClips > 0) ? "10 unless you set one." : "The workspace's."} A big channel needs more.</small></label>
       <label>Most a day<select value={value.perDay ?? ""} onChange={e => num("perDay", e.target.value)}><option value="">Workspace ({ws.perDay})</option>{PER_DAY.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
       <label>Only moments from the last<select value={value.maxHours ?? ""} onChange={e => num("maxHours", e.target.value)}><option value="">Workspace ({hoursLabel(ws.maxHours)})</option>{HOURS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
