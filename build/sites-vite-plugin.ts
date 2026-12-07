@@ -5,9 +5,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
-const localUserId = "local_seedy";
-const localEmail = "seedy@sites.test";
-const localFullName = "Seedy";
+// Local sign-in users, by the value of the sign-in cookie. "2" is a second workspace that
+// tests/isolation.test.mjs signs in as (/signin-with-chatgpt?as=2), to check one workspace can't
+// reach another's data.
+const localUsers: Record<string, { id: string; email: string; name: string }> = {
+  "1": { id: "local_seedy", email: "seedy@sites.test", name: "Seedy" },
+  "2": { id: "local_other", email: "other@sites.test", name: "Other" },
+};
+const localEmail = localUsers["1"].email;
 const localCookieName = "__sites_local_auth";
 const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);
 const localAddresses = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -105,13 +110,18 @@ export function sites({ mockAuth = true } = {}): Plugin {
         const signIn = url.pathname === "/signin-with-chatgpt";
         const signOut = url.pathname === "/signout-with-chatgpt";
         if (!signIn && !signOut) {
-          if (signInCookies.length === 1 && signInCookies[0] === "1") {
-            setHeader(request, "oai-authenticated-user-id", localUserId);
-            setHeader(request, "oai-authenticated-user-email", localEmail);
+          const localUser =
+            signInCookies.length === 1 &&
+            Object.hasOwn(localUsers, signInCookies[0])
+              ? localUsers[signInCookies[0]]
+              : null;
+          if (localUser) {
+            setHeader(request, "oai-authenticated-user-id", localUser.id);
+            setHeader(request, "oai-authenticated-user-email", localUser.email);
             setHeader(
               request,
               "oai-authenticated-user-full-name",
-              localFullName,
+              localUser.name,
             );
             setHeader(
               request,
@@ -163,7 +173,9 @@ export function sites({ mockAuth = true } = {}): Plugin {
         );
         response.setHeader(
           "Set-Cookie",
-          `${localCookieName}=${signIn ? "1" : ""}; Path=/; ${
+          `${localCookieName}=${
+            signIn ? (url.searchParams.get("as") === "2" ? "2" : "1") : ""
+          }; Path=/; ${
             signOut ? "Max-Age=0; " : ""
           }HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
         );
