@@ -17,6 +17,7 @@ export default function PrivacyPage() {
       <li><b>Team review.</b> If you invite clippers, or join someone&apos;s team, we keep your name as shown to the team, your reactions and notes on clips, and any reaction recordings you make. A reaction recording can include your camera and voice.</li>
       <li><b>The worker on your PC.</b> The worker records streams and makes clips on your own computer. It sends the dashboard the clips, their source footage, and status reports (what it&apos;s doing, and your PC&apos;s cores and memory).</li>
       <li><b>Which dashboard pages you open.</b> A count per page per day, at most one for each browser tab (for example, Library opened in 3 sessions on a Monday), so we can see which parts of Clipflow get used and improve those. Nothing about what&apos;s on the page, and nothing outside Clipflow.</li>
+      <li><b>When your channels were live.</b> The times your PC saw each channel you added go live and go offline, and whether it was recording then, so Recordings can show how much of each stream was captured. Kept 35 days.</li>
       <li><b>One cookie.</b> A sign-in cookie keeps you signed in for up to 30 days. Only a hash of it is stored on our side. There are no advertising or tracking cookies.</li>
     </ul>
 

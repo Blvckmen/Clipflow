@@ -428,6 +428,13 @@
       "when": 1796716800000,
       "tag": "0060_page_views",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1796803200000,
+      "tag": "0061_live_sessions",
+      "breakpoints": true
     }
   ]
 }

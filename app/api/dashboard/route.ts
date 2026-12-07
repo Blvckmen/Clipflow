@@ -193,7 +193,10 @@ const loadParts=async(db:D1Database,owner:string,want:Set<Part>)=>{
  if(want.has("recordings"))jobs.push(Promise.all([
   db.prepare("SELECT r.id,r.streamer_id,s.name AS streamer,r.title,r.started_at,r.ended_at,r.duration,r.size,r.state,r.error,r.preview_key IS NOT NULL AS preview,r.transcript_at IS NOT NULL AS transcript,r.upload_id IS NOT NULL AS uploading,r.expires_at,r.source_url FROM recordings r LEFT JOIN streamers s ON s.id=r.streamer_id AND s.owner=r.owner WHERE r.owner=? ORDER BY r.started_at DESC LIMIT 100").bind(owner).all<Record<string,unknown>>(),
   db.prepare("SELECT id,recording_id,kind,start,end,count,state,error,clips,clip_id,created_at,updated_at FROM recording_requests WHERE owner=? ORDER BY created_at DESC LIMIT 200").bind(owner).all(),
- ]).then(([r,q])=>({recordings:r.results.map(x=>({...x,preview:!!x.preview,uploading:!!x.uploading,transcript:!!x.transcript})),recordingRequests:q.results})));
+  // Live history for the coverage panel (lib/live-history.mjs): the last 31 days' stretches, and when it starts.
+  db.prepare("SELECT streamer_id,state,started_at,seen_at,ended_at FROM live_sessions WHERE owner=? AND started_at>=? ORDER BY started_at LIMIT 5000").bind(owner,ago(31)).all(),
+  db.prepare("SELECT min(started_at) AS since FROM live_sessions WHERE owner=?").bind(owner).first<{since:string|null}>(),
+ ]).then(([r,q,ls,first])=>({recordings:r.results.map(x=>({...x,preview:!!x.preview,uploading:!!x.uploading,transcript:!!x.transcript})),recordingRequests:q.results,liveSessions:ls.results,liveSince:first?.since??null})));
  if(want.has("highlights"))jobs.push(db.prepare("SELECT id,title,state,size,duration,error,auto,clips,created_at FROM highlights WHERE owner=? ORDER BY created_at DESC LIMIT 20").bind(owner).all<{clips:string}>()
   .then(({results})=>({highlights:results.map(({clips,...h})=>({...h,clips:(JSON.parse(clips) as unknown[]).length}))})));
  // Viewers' Twitch clips waiting for a decision, being made, or that failed (the last 3 days), most viewed first.

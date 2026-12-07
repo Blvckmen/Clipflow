@@ -310,3 +310,5 @@ export const recordingUploads=sqliteTable("recording_uploads",{id:text("id").pri
 
 // Dashboard page views (lib/page-views.mjs, drizzle/0060_page_views.sql): how often each page is opened, per workspace and UTC day.
 export const pageViews=sqliteTable("page_views",{owner:text("owner").notNull(),day:text("day").notNull(),page:text("page").notNull(),views:integer("views").notNull().default(0)},t=>[primaryKey({columns:[t.owner,t.day,t.page]})]);
+// Live history (lib/live-history.mjs, drizzle/0061_live_sessions.sql): when each channel was on air, one row per stretch and state.
+export const liveSessions=sqliteTable("live_sessions",{id:integer("id").primaryKey(),owner:text("owner").notNull(),streamerId:text("streamer_id").notNull(),state:text("state").notNull(),startedAt:text("started_at").notNull(),seenAt:text("seen_at").notNull(),endedAt:text("ended_at")},t=>[index("live_sessions_open").on(t.owner,t.streamerId).where(sql`ended_at IS NULL`),index("live_sessions_owner_started").on(t.owner,t.startedAt)]);
