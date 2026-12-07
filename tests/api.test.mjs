@@ -33,8 +33,15 @@ before(async () => {
   const name = "apitest" + Date.now().toString(36);
   assert.equal((await dash({ action: "add", url: "https://twitch.tv/" + name })).status, 200);
   streamer = (await dash()).body.streamers.find(s => s.url === "https://twitch.tv/" + name);
-  token = (await dash({ action: "token" })).body.token;
+  token = await newToken();
 });
+// A new worker token. While a PC is connected with the current one, the dashboard asks before replacing it (it cuts the
+// PC off); these tests replace it on purpose, so they confirm.
+async function newToken() {
+  const made = await dash({ action: "token", confirm: true });
+  assert.equal(made.status, 200, made.body.error);
+  return made.body.token;
+}
 
 after(async () => {
   if (!cookie) return;
@@ -125,7 +132,11 @@ describe("worker token", () => {
   });
   test("replacing the token revokes the old one", async () => {
     const old = token;
-    token = (await dash({ action: "token" })).body.token;
+    assert.equal((await worker("/api/worker/config")).status, 200, "the PC is connected");
+    const asked = await dash({ action: "token" });
+    assert.deepEqual([asked.status, asked.body.needsConfirm], [409, true], "replacing a connected PC's token is confirmed first");
+    assert.equal((await worker("/api/worker/config")).status, 200, "unconfirmed, the old token still works");
+    token = await newToken();
     assert.equal((await fetch(base + "/api/worker/config", { headers: { authorization: "Bearer " + old } })).status, 401);
     assert.equal((await worker("/api/worker/config")).status, 200);
     assert.equal((await dash()).body.engine.connected, true, "a config poll marks the worker connected");
@@ -151,7 +162,7 @@ describe("live status", () => {
     assert.deepEqual([engine.lastError, engine.lastErrorAt], ["ffmpeg failed (exit 1): No such file", at]);
     const tooLong = await worker("/api/worker/status", { method: "POST", body: JSON.stringify({ streamers: [], error: { message: "x".repeat(501), at } }) });
     assert.equal(tooLong.status, 400);
-    token = (await dash({ action: "token" })).body.token;
+    token = await newToken();
     engine = (await dash()).body.engine;
     assert.equal(engine.lastError, null);
   });
@@ -569,7 +580,11 @@ describe("split-screen backgrounds", () => {
     assert.deepEqual([img.content_type, img.duration], ["image/png", null]);
     const file = await fetch(base + "/api/backgrounds/" + img.id + "/file", { headers: { cookie } });
     assert.equal(file.headers.get("content-type"), "image/png");
-    assert.equal((await up(Buffer.alloc(16 * 1024 * 1024), "image/jpeg", "big.jpg")).status, 413, "images up to 15 MB");
+    // The route refuses it from its content-length without reading the 16 MB. The local dev server sometimes fails
+    // ("fetch failed", a 500) while still passing that body on, so a 500 is tried again; the 413 is what's checked.
+    let big;
+    for (let i = 0; i < 3 && (!big || big.status === 500); i++) big = await up(Buffer.alloc(16 * 1024 * 1024), "image/jpeg", "big.jpg");
+    assert.equal(big.status, 413, "images up to 15 MB");
     const listed = (await (await worker("/api/worker/config")).json()).backgrounds.find(b => b.id === img.id);
     assert.deepEqual([listed.kind, listed.type], ["image", "image/png"]);
     const got = await worker("/api/worker/backgrounds/" + img.id);
