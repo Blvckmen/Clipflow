@@ -34,7 +34,7 @@ export function SetupTestPanel({ channels, paired }: { channels: string[]; paire
   return <div className="form-body pair-box setup-test">
     <strong>3. Test your setup</strong>
     <small>Pick a channel that&apos;s live right now. Your PC records about 30 seconds, makes one clip with subtitles and uploads it. It takes a few minutes and isn&apos;t added to your clips.</small>
-    <input list="setup-test-channels" aria-label="Channel to test" placeholder="https://twitch.tv/somebody-live" value={url} onChange={e => setUrl(e.target.value)} disabled={open}/>
+    <input list="setup-test-channels" data-emoji="off" aria-label="Channel to test" placeholder="https://twitch.tv/somebody-live" value={url} onChange={e => setUrl(e.target.value)} disabled={open}/>
     <datalist id="setup-test-channels">{channels.map(c => <option key={c} value={c}/>)}</datalist>
     <button className="secondary" disabled={busy || open || !paired || !url.trim()} onClick={() => void start()}>{open ? "Testing…" : test ? "Test again" : "Test my setup"}</button>
     {!paired && <small>Pair this PC first.</small>}
