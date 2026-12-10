@@ -3,7 +3,7 @@
 // transcript they are made from.
 import { useState, type RefObject } from "react";
 import { Download, Sparkles } from "lucide-react";
-import { ALIGNS, ANIMATIONS, FONTS, HOOK_ANIMS, HOOK_DEFAULT, HOOK_LINES, HOOK_SIZE, HOOK_X, HOOK_Y, PRESETS, SHADOW_MAX, hookLines } from "../../../worker/edit.mjs";
+import { ALIGNS, ANIMATIONS, FONTS, HOOK_ANIMS, HOOK_DEFAULT, HOOK_LINES, HOOK_SIZE, HOOK_X, HOOK_Y, PRESETS, SHADOW_MAX, hookLines, polishTranscriptWords } from "../../../worker/edit.mjs";
 import { suggestHooks } from "../../../worker/hooks.mjs";
 import { countMatches, normalizeSpeakers, replaceWords, shiftWords, speakerAt, subtitleFile } from "../../../worker/transcript.mjs";
 import { More } from "../More";
@@ -169,7 +169,7 @@ function Title({ edit, tools, words, video, streamer }: { edit: Edit; tools: Too
 function Transcript({ bundle, edit, tools, words, time, seek, tl }: { bundle: Bundle; edit: Edit; tools: Tools; words: Word[]; time: number; seek: (t: number) => void; tl: Timeline | null }) {
   const { change } = tools, [selected, setSelected] = useState<number | null>(null);
   const [find, setFind] = useState(""), [put, setPut] = useState(""), [who, setWho] = useState(""), [note, setNote] = useState("");
-  const found = find.trim() ? countMatches(words, find) : 0, total = bundle.source.duration, speakers: Speaker[] = edit.speakers ?? [];
+  const found = find.trim() ? countMatches(words, find) : 0, total = bundle.source.duration, speakers: Speaker[] = edit.speakers ?? [], displayWords = polishTranscriptWords(words) as Word[];
   const setWords = (key: string, next: Word[]) => change(key, e => ({ ...e, words: next }));
   const editWord = (i: number, text: string) => { const list = words.map(w => [...w] as Word); list[i][2] = text.replace(/[{}\\\r\n]/g, "").slice(0, 40); setWords("word" + i, list); };
   const nudge = (s: number) => { try { setWords("words-shift", shiftWords(words, s) as Word[]); setNote("Subtitles moved " + (s > 0 ? "later" : "earlier") + " by " + Math.abs(s) + "s."); } catch (e) { setNote((e as Error).message); } };
@@ -186,8 +186,8 @@ function Transcript({ bundle, edit, tools, words, time, seek, tl }: { bundle: Bu
       const inside = w[0] >= edit.trim.start - 0.05 && w[1] <= edit.trim.end + 0.05, now = time >= w[0] && time < w[1];
       const name = speakers.length ? speakerAt(speakers, w[0]) : "", starts = !!name && (i === 0 || speakerAt(speakers, words[i - 1][0]) !== name);
       return <span key={i} className="word-wrap">{starts && <b className="speaker-tag">{name}</b>}{selected === i
-        ? <input autoFocus className="word-input" defaultValue={w[2]} onBlur={e => { if (e.target.value !== w[2]) editWord(i, e.target.value); setSelected(null); }} onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setSelected(null); }} />
-        : <button className={"word" + (inside ? "" : " outside") + (now ? " now" : "") + (w[2] ? "" : " hidden")} onClick={() => seek(w[0])} onDoubleClick={() => setSelected(i)}>{w[2] || "(hidden)"}</button>}</span>;
+        ? <input autoFocus className="word-input" defaultValue={displayWords[i][2]} onBlur={e => { if (e.target.value !== displayWords[i][2]) editWord(i, e.target.value); setSelected(null); }} onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setSelected(null); }} />
+        : <button className={"word" + (inside ? "" : " outside") + (now ? " now" : "") + (w[2] ? "" : " hidden")} onClick={() => seek(w[0])} onDoubleClick={() => setSelected(i)}>{displayWords[i][2] || "(hidden)"}</button>}</span>;
     })}</div>
     <div className="download-row"><Download size={15} /><span>Download</span>{(["srt", "vtt", "txt"] as const).map(f => <button key={f} type="button" className="secondary" onClick={() => download(f)}>{f.toUpperCase()}</button>)}</div>
     <More label="Find, sync and speakers">

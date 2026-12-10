@@ -499,7 +499,7 @@ async function clipJob(job) {
         chat: job.chatLines?.length ? chatSample(job.chatLines, job.rawStartMs + from * 1000, job.rawStartMs + to * 1000 + 10_000) : [] }, { signal: controller.signal });
       const detection=momentSettings(job.settings,job.streamer.id);
       const result = await processWindow(job.raw, { settings: job.settings, text: textOf(job.settings, job.streamer.id), style: job.style, outputQuality: qualityOf(job.settings, job.streamer.id), focusFrom: job.focusFrom, focusTo: job.focusTo, chat: job.chat, exact: !!job.exact,
-        hint: [who.name, title].filter(Boolean).join(". "), writer: writerEnabled() ? writer : null,
+        hint: [who.name, title].filter(Boolean).join(". "), streamerName: who.name, writer: writerEnabled() ? writer : null,
         // Weighs what was said when choosing the moment (not for exact picks, which are kept as they are).
         // Chat against loudness for this streamer, as learned from how its clips did (0.5 until then).
         chatWeight: job.settings.streamers.find(s => s.id === job.streamer.id)?.chatWeight ?? 0.5,

@@ -468,19 +468,47 @@ export function keywordsOf(texts) {
   return new Set(scored.slice(0, texts.length >= 5 ? 2 : 1).map(x => x.i));
 }
 
+// Light, deterministic transcript cleanup used only for display. Stored words stay untouched and editable.
+export function polishTranscriptWords(words, { gap = 0.7, sentenceGap = 1.25 } = {}) {
+  const out = (words ?? []).map(w => [...w]);
+  let previous = -1, capitalize = true;
+  for (let i = 0; i < out.length; i++) {
+    const [start, end, raw] = out[i];
+    if (!raw) continue;
+    let text = String(raw).trim().replace(/\s+([,.!?;:])/gu, "$1");
+    const pause = previous >= 0 ? start - out[previous][1] : 0;
+    if (previous >= 0 && pause >= gap && !/[,.!?;:]$/u.test(out[previous][2])) {
+      const mark = pause >= sentenceGap ? "." : ",";
+      out[previous][2] = out[previous][2].replace(/["'’”)}\]]*$/u, "") + mark;
+      capitalize = mark === ".";
+    }
+    if (capitalize) text = text.replace(/^(\P{L}*)(\p{L})/u, (_, before, letter) => before + letter.toLocaleUpperCase());
+    text = text.replace(/\bi(?=\b|['’])/gu, "I");
+    out[i][2] = text;
+    capitalize = /[.!?]["'’”)}\]]*$/u.test(text);
+    previous = i;
+  }
+  return out;
+}
+
 // Groups transcript words inside the trim into caption cues, with times relative to the trimmed clip.
-// Breaks on the words-per-line setting, long lines, pauses, long cues and sentence ends.
+// Breaks on the words-per-line setting, long lines, pauses, long cues, sentence ends and speaker changes.
 export function cues(words, edit) {
   const c = edit.captions, { start, end } = edit.trim, perLine = c.words, maxChars = Math.max(10, perLine * 9);
   const out = [];
-  let cur = [];
+  let cur = [], currentSpeaker = "";
   const flush = () => { if (cur.length) out.push(cur); cur = []; };
-  for (const [ws, we, raw] of words ?? []) {
+  const formatted = polishTranscriptWords(words);
+  const speakerAt = t => (edit.speakers ?? []).reduce((name, speaker) => speaker.at <= t + 1e-6 ? speaker.name : name, "");
+  for (let i = 0; i < formatted.length; i++) {
+    const [ws, we, display] = formatted[i], raw = words[i]?.[2] ?? display;
     if (!raw || ws < start - 0.05 || we > end + 0.05) continue;
-    let t = c.mask ? maskWord(raw) : raw;
+    let t = c.mask ? maskWord(display) : display;
     if (c.uppercase) t = t.toUpperCase();
     const s = Math.max(0, ws - start), e = Math.min(end - start, we - start);
-    if (cur.length && (cur.length >= perLine || cur.map(w => w.t).join(" ").length + 1 + t.length > maxChars || s - cur.at(-1).e > 0.6 || e - cur[0].s > 2.5)) flush();
+    const speaker = speakerAt(ws);
+    if (cur.length && (speaker !== currentSpeaker || cur.length >= perLine || cur.map(w => w.t).join(" ").length + 1 + t.length > maxChars || s - cur.at(-1).e > 0.6 || e - cur[0].s > 2.5)) flush();
+    if (!cur.length) currentSpeaker = speaker;
     // Keywords are judged on `raw` (before ALL CAPS): shouting only counts when it was really said in capitals.
     cur.push({ s, e, t, raw });
     if (/[.?!]$/.test(t)) flush();

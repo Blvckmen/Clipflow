@@ -2,7 +2,7 @@
 // names, and subtitle and transcript files. Pure functions over transcript words ([[start, end, text]], seconds from
 // the source start; empty text hides a word), so the editor, the server and the tests share them.
 // Self-contained inside worker/ like edit.mjs, which has the subtitle lines they match.
-import { cues, maskWord, normalizeSpeakers, normalizeWords } from "./edit.mjs";
+import { cues, maskWord, normalizeSpeakers, normalizeWords, polishTranscriptWords } from "./edit.mjs";
 
 export { normalizeSpeakers };
 const round = n => Math.round(n * 100) / 100;
@@ -125,7 +125,7 @@ export function toVtt(edit, words, tl) {
 export function toTxt(edit, words, { timestamps = false, tl = plain(edit) } = {}) {
   const { start, end } = edit.trim, paras = [];
   let cur = null;
-  for (const [s, e, raw] of wordsOf(edit, words)) {
+  for (const [s, e, raw] of polishTranscriptWords(wordsOf(edit, words))) {
     if (!raw || s < start - 0.05 || e > end + 0.05) continue;
     const who = speakerAt(edit.speakers, s), t = edit.captions?.mask ? maskWord(raw) : raw;
     if (!cur || who !== cur.who || s - cur.last > 2) { cur = { who, at: s - start, words: [] }; paras.push(cur); }

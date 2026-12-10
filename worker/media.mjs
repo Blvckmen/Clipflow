@@ -115,7 +115,7 @@ export function sourceSignals(energy,chat,from,to) {
 // the editor, and fills in the webcam box when the clip's look uses a facecam layout and has none yet.
 // `rater(texts)` (rateMoments in writer.mjs) scores candidate moments by what was said in them, 0..10 each; with it and
 // a transcript, the clip is the candidate that's best on loudness, chat and what was said together.
-export async function processWindow(raw,{settings,text=null,style,outputQuality="standard",focusFrom=0,focusTo=Infinity,chat=[],background=null,exact=false,hint="",writer=null,rater=null,findFacecam=null,messages=[],chatWeight=0.5,momentSensitivity=55,momentPreset="balanced",leadInSeconds=2,tailOutSeconds=3,minRating=null,onStep=null,autoHooks=process.env.AUTO_HOOKS!=="false"},dir,signal) {
+export async function processWindow(raw,{settings,text=null,style,outputQuality="standard",focusFrom=0,focusTo=Infinity,chat=[],background=null,exact=false,hint="",streamerName="",writer=null,rater=null,findFacecam=null,messages=[],chatWeight=0.5,momentSensitivity=55,momentPreset="balanced",leadInSeconds=2,tailOutSeconds=3,minRating=null,onStep=null,autoHooks=process.env.AUTO_HOOKS!=="false"},dir,signal) {
   const source=join(dir,"source.mp4"), energyFile=join(dir,"energy.json"), wordsFile=join(dir,"words.json");
   await mkdir(dir,{recursive:true});
   try {
@@ -202,7 +202,7 @@ export async function processWindow(raw,{settings,text=null,style,outputQuality=
       const seconds=Math.min(initialEdit.trim.end-initialEdit.trim.start,Math.max(initialEdit.hook?.seconds??5,Math.ceil(text.split(/\s+/).length/3)));
       withAi={...initialEdit,hook:{...initialEdit.hook,text,seconds}};
     }
-    let edit=applyAutomaticHook(withAi,words,{enabled:hooks});
+    let edit=applyAutomaticHook(withAi,words,{enabled:hooks,name:streamerName});
     const face=findFacecam?await findFacecam(source,signal).catch(()=>null):null;
     // A stream filmed on a phone: keep where its picture is, and frame it as a phone stream instead of a small
     // picture on a blurred fill (or between black bars).

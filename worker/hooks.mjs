@@ -13,8 +13,9 @@ function fit(text, max = 72) {
   return head.trimEnd() + '\u2026';
 }
 /** @param {unknown} words @param {{start:number,end:number}} trim */
-export function generateHook(words, trim, { mask = false } = {}) {
-  return rankHooks(words, trim, { mask })[0] ?? '';
+export function generateHook(words, trim, { mask = false, name = '' } = {}) {
+  const line = rankHooks(words, trim, { mask })[0] ?? '';
+  return line ? attributed(line, name, 72) : '';
 }
 // Openers that fit any clip, offered when what was said gives fewer than `count` titles. They claim nothing about
 // what happens; {name} is the streamer's name (left out when not known).
@@ -25,15 +26,21 @@ export const GENERIC_HOOKS = ['Wait for it…', 'Watch till the end', '{name} wa
  * @returns {{ text: string, source: 'said' | 'generic' }[]}
  */
 export function suggestHooks(words, trim, { mask = false, count = 3, name = '' } = {}) {
-  const said = rankHooks(words, trim, { mask }), seen = new Set(), out = [];
-  for (const text of said) { const key = text.toLowerCase(); if (!seen.has(key) && out.length < count) { seen.add(key); out.push({ text, source: 'said' }); } }
-  const who = clean(name).slice(0, 30);
-  for (const g of GENERIC_HOOKS) {
-    if (out.length >= count) break;
-    if (g.includes('{name}') && !who) continue;
-    out.push({ text: g.replace('{name}', who), source: 'generic' });
+  const said = rankHooks(words, trim, { mask }), who = clean(name).replace(/^@+/, '').slice(0, 30), seen = new Set(), out = [];
+  for (let i = 0; i < said.length && out.length < count; i++) {
+    const text = attributed(said[i], who, 72, out.length), key = text.toLowerCase();
+    if (!seen.has(key)) { seen.add(key); out.push({ text, source: 'said' }); }
   }
   return out;
+}
+function attributed(line, name, max, variant = 0) {
+  const source = line.replace(/[“”]/g, '').trim();
+  const tag = clean(name).replace(/^@+/, '').trim();
+  if (!tag) return '“' + fit(source, max - 2) + '”';
+  // Keep each option transcript-grounded while varying how the quote is attributed.
+  const prefix = variant % 3 === 1 ? '@' + tag + ': “' : variant % 3 === 2 ? '“' : '@' + tag + ' said: “';
+  const suffix = variant % 3 === 2 ? '” — @' + tag : '”';
+  return prefix + fit(source, Math.max(1, max - prefix.length - suffix.length)) + suffix;
 }
 function rankHooks(words, trim, { mask = false } = {}) {
   if (!Array.isArray(words) || !trim || !Number.isFinite(trim.start) || !Number.isFinite(trim.end)) return [];
@@ -58,9 +65,9 @@ function rankHooks(words, trim, { mask = false } = {}) {
   return ranked.map(p => fit(p.text));
 }
 // Called only for a newly captured clip, not when rendering a user's saved edit.
-export function applyAutomaticHook(edit, words, { enabled = true } = {}) {
+export function applyAutomaticHook(edit, words, { enabled = true, name = '' } = {}) {
   if (!enabled || edit.hook.text?.trim()) return edit;
-  const text = generateHook(edit.words ?? words, edit.trim, { mask: !!edit.captions.mask });
+  const text = generateHook(edit.words ?? words, edit.trim, { mask: !!edit.captions.mask, name });
   if (!text) return edit;
   // The look's hook length (5 seconds unless changed), longer if the hook needs more reading time; never past the end.
   const seconds = Math.min(edit.trim.end - edit.trim.start, Math.max(edit.hook?.seconds ?? 5, Math.ceil(text.split(/\s+/).length / 3)));
