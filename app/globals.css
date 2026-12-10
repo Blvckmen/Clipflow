@@ -1386,3 +1386,33 @@ button.account-streamers{max-width:none;justify-self:start}
 /* Connect worker → Test your setup (app/setup-test-panel.tsx). */
 .setup-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}.setup-steps>li{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--muted)}.setup-steps>li>svg{margin-top:3px;flex-shrink:0}.setup-steps>li>span{display:flex;flex-direction:column;flex:1}.setup-steps>li.ok{color:var(--lime)}.setup-steps>li.running{color:var(--text)}.setup-steps>li.failed{color:#ff8a8a}.setup-steps>li small{margin-top:0}.setup-time{margin-left:auto}
 .setup-clip{width:100%;max-height:360px;border-radius:8px;background:#000}
+/* Phone pass (Dec 10): fixes found by screenshotting every page at 390px wide. */
+/* The "Posting" choices when adding a channel: radio beside its text, not a full-width radio above it. */
+.form-body label.autopilot-choice{display:flex;align-items:flex-start}.form-body label.autopilot-choice input[type=radio]{width:16px;height:16px;padding:0;flex:none}.form-body label.autopilot-choice>span{flex:1;min-width:0}
+@media (max-width:640px){
+ /* Channel cards: Pause, Edit, select and delete in one row (a phone rule stacks every footer). */
+ .streamer-card footer{flex-direction:row;flex-wrap:wrap;line-height:normal}
+ /* Pages whose only heading action is Refresh: keep it beside the title instead of on a row of its own. */
+ .page-heading:has(.heading-actions>.refresh:only-child){flex-wrap:nowrap;align-items:flex-start}
+ .page-heading:has(.heading-actions>.refresh:only-child)>div:first-child{flex:1;min-width:0}
+ .page-heading:has(.heading-actions>.refresh:only-child) .heading-actions{width:auto;flex:none}
+ /* Fold-out panels (Account health, Montages): the arrow stays on the heading's line. */
+ summary.panel-heading{flex-wrap:nowrap}summary.panel-heading>div{flex:1;min-width:0}
+ /* Recordings: the channel and time range pickers share the row without spilling out. */
+ .coverage-controls label{flex:1 1 140px;min-width:0}.coverage-controls select{width:100%;min-width:0}
+ /* Clip cards: long account names wrap inside the card; the five actions fit on one row at a usable size. */
+ .clip-info{min-width:0}.clip-info small{overflow-wrap:anywhere}
+ .clip-actions{flex-wrap:wrap;gap:6px 2px}
+ .clip-actions .icon-button{flex:1 1 0;min-width:0;justify-content:center;padding:9px 0}
+ .moment-feedback button{padding:6px 5px;font-size:10px}
+ .multi-filter{flex:1 1 100%}
+ /* Performance tables: one card per row, each number labelled. */
+ .stat-cards tr{gap:6px 14px}
+ .stat-cards td.s-name{flex:1 1 100%;min-width:0;font-size:14px}
+ .stat-cards td.s-sub{color:var(--muted);font-size:12px}
+ .stat-cards td.num{text-align:left;font-variant-numeric:tabular-nums}
+ .stat-cards td.s-link{margin-left:auto}.stat-cards td.s-link:empty{display:none}
+ .stat-cards .inline-brand{min-width:0;overflow-wrap:anywhere}
+ /* Text links in lists get a finger-sized hit area without moving anything. */
+ .setup-steps .text-button,.panel-heading .text-button{padding:10px 0;margin:-10px 0}
+}
