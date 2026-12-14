@@ -102,7 +102,7 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
         <div className="cal-edit-actions">
           <button className="primary" type="submit" disabled={busy}><CalendarClock size={14} />Schedule</button>
           <button className="secondary" type="button" disabled={busy} onClick={() => void schedule(i.id, Date.now())}><Send size={14} />Post now</button>
-          {i.kind === "scheduled" && <button className="secondary" type="button" disabled={busy} onClick={() => void schedule(i.id, null)} title="Let Clipflow pick the time again"><RotateCcw size={14} />Automatic</button>}
+          {i.kind === "scheduled" && <button className="secondary" type="button" disabled={busy} onClick={() => void schedule(i.id, null)} title="Let Clipment pick the time again"><RotateCcw size={14} />Automatic</button>}
           <button className="icon-button" type="button" aria-label="Close" onClick={() => setOpen(null)}><X size={16} /></button>
         </div>
         <small>{i.kind === "held" ? "Scheduling it queues it: it was held because the account had reached its daily limit." : "It waits until then and skips the account's posting hours. The daily limit and spacing still apply."}</small>

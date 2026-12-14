@@ -15,7 +15,7 @@ export const LIVE_STALE_MS=15*60_000;
 // signed-in viewers see).
 export const onAir=(status:string|null)=>status==="live"||status==="recording"||status==="limit"||status==="locked";
 export const LIMIT_HINT="Live, but today's clip limit is used up. Clipping starts again at midnight UTC, or raise the limit in Settings.";
-export const LOCKED_HINT="Live, but TikTok won't share this live with Clipflow's PC (often an 18+ or signed-in-only live). Add your TikTok sign-in as TIKTOK_COOKIE in worker/.env to record it.";
+export const LOCKED_HINT="Live, but TikTok won't share this live with Clipment's PC (often an 18+ or signed-in-only live). Add your TikTok sign-in as TIKTOK_COOKIE in worker/.env to record it.";
 export const hintOf=(status:string|null)=>status==="limit"?LIMIT_HINT:status==="locked"?LOCKED_HINT:"";
 export type Settings=typeof defaults;
 export type Review="pending"|"approved"|"rejected";

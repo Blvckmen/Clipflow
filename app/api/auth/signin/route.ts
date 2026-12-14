@@ -10,7 +10,7 @@ export async function GET(request:Request){
  if(ways.length===1)return Response.redirect(url.origin+ways[0].start+"?return_to="+encodeURIComponent(back),302);
  const problem=(url.searchParams.get("signin_error")??"").slice(0,300);
  const buttons=ways.map(w=>`<a class="way ${esc(w.label.toLowerCase())}" href="${esc(w.start)}?return_to=${encodeURIComponent(back)}">Continue with ${esc(w.label)}</a>`).join("");
- const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to Clipflow</title>
+ const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to Clipment</title>
 <style>
 :root{--bg:#0c0f14;--panel:#151a22;--text:#eef2f7;--muted:#9aa6b2;--line:#263040;--accent:#bcfa76}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
@@ -19,7 +19,7 @@ h1{font-size:22px;margin:0 0 6px}p{margin:0 0 20px;color:var(--muted);font-size:
 .way{display:block;text-align:center;text-decoration:none;font-weight:600;padding:12px 14px;border-radius:10px;border:1px solid var(--line);color:var(--text);margin-top:10px}
 .way:hover,.way:focus-visible{border-color:var(--accent);outline:none}.twitch{background:#9146ff;border-color:#9146ff;color:#fff}
 .problem{color:#ff8a80;margin-bottom:12px}small{display:block;margin-top:18px;color:var(--muted);font-size:12px}
-</style></head><body><main><h1>Sign in to Clipflow</h1><p>Use the account you signed up with. You can link the other one later in Settings → Account &amp; data.</p>
-${problem?`<p class="problem" role="alert">${esc(problem)}</p>`:""}${buttons}<small>Clipflow only reads your name and email. By signing in you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</small></main></body></html>`;
+</style></head><body><main><h1>Sign in to Clipment</h1><p>Use the account you signed up with. You can link the other one later in Settings → Account &amp; data.</p>
+${problem?`<p class="problem" role="alert">${esc(problem)}</p>`:""}${buttons}<small>Clipment only reads your name and email. By signing in you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</small></main></body></html>`;
  return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
 }

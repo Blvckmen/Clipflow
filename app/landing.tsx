@@ -1,5 +1,5 @@
 "use client";
-// The signed-out home page (after the ClipFlow 2.0 Phase 15 design): who Clipflow is for, what it does, and the way
+// The signed-out home page (after the Clipment 2.0 Phase 15 design): who Clipment is for, what it does, and the way
 // in. Signing in goes to `signIn`, the link the server gives a signed-out visitor (one provider's start, or the chooser
 // when more than one is set up), so this page never decides which providers exist. The artwork is decorative and
 // hidden from screen readers; nothing moves.
@@ -9,7 +9,7 @@ export function Landing({ signIn, error }: { signIn: string; error?: string }) {
   return <div className="lp">
     <a className="lp-skip" href="#lp-main">Skip to main content</a>
     <header className="lp-header">
-      <a className="lp-wordmark" href="#lp-main" aria-label="Clipflow, main content"><span aria-hidden><Scissors size={18} /></span><span>clipflow<span className="lp-dot">.</span></span></a>
+      <a className="lp-wordmark" href="#lp-main" aria-label="Clipment, main content"><span aria-hidden><Scissors size={18} /></span><span>clipment<span className="lp-dot">.</span></span></a>
       <a className="lp-signin-small" href={signIn} target="_top">Sign in</a>
     </header>
     <main id="lp-main" tabIndex={-1}>
@@ -17,7 +17,7 @@ export function Landing({ signIn, error }: { signIn: string; error?: string }) {
         <div className="lp-copy">
           <p className="lp-kicker">A creative workspace for every streamer</p>
           <h1 id="lp-title">Every voice.<br />Every moment.<br /><em>Make it yours.</em></h1>
-          <p className="lp-lead">Clipflow watches your streams, finds the moments that matter and turns them into vertical clips. Shape each one your way, then post it or keep it.</p>
+          <p className="lp-lead">Clipment watches your streams, finds the moments that matter and turns them into vertical clips. Shape each one your way, then post it or keep it.</p>
           {error && <p className="lp-error" role="alert">Sign-in didn&apos;t work: {error}. Please try again.</p>}
           <div className="lp-actions">
             <a className="primary lp-cta" href={signIn} target="_top">Open your workspace <ArrowUpRight size={17} aria-hidden /></a>          </div>
@@ -44,7 +44,7 @@ export function Landing({ signIn, error }: { signIn: string; error?: string }) {
         </ol>
       </section>
     </main>
-    <footer className="lp-footer"><span>Clipflow · Greatness in motion</span><span className="lp-legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href={signIn} target="_top">Sign in</a></span></footer>
+    <footer className="lp-footer"><span>Clipment · Greatness in motion</span><span className="lp-legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href={signIn} target="_top">Sign in</a></span></footer>
   </div>;
 }
 

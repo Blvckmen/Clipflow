@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { database } from "../../../../db/raw";
 import { billingChange, verifySignature } from "../../../../lib/stripe.mjs";
 export const dynamic="force-dynamic";
-// Stripe tells Clipflow about subscriptions here (checkout finished, renewed, payment failing, cancelled). Only events
+// Stripe tells Clipment about subscriptions here (checkout finished, renewed, payment failing, cancelled). Only events
 // signed with this endpoint's secret (STRIPE_WEBHOOK_SECRET) count; the workspace is the one named in the metadata set
 // at checkout. Answers 200 to events it doesn't need, so Stripe doesn't retry them.
 export async function POST(request:Request){

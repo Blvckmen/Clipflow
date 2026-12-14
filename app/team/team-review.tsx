@@ -46,7 +46,7 @@ export function TeamReview({ initialWorkspace, problem }: { initialWorkspace: st
 
   return <div className="team-page">
     <header className="team-top">
-      <Link className="logo" href="/?own=1" aria-label="Clipflow home"><span><Scissors size={20} /></span>clipflow<span className="logo-dot">.</span></Link>
+      <Link className="logo" href="/?own=1" aria-label="Clipment home"><span><Scissors size={20} /></span>clipment<span className="logo-dot">.</span></Link>
       {feed && feed.workspaces.length > 1 && <select aria-label="Team" value={feed.workspace} onChange={e => setWorkspace(e.target.value)}>{feed.workspaces.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select>}
       {feed?.role === "clipper" && <Link className="secondary" href="/?own=1">Your own workspace</Link>}
     </header>

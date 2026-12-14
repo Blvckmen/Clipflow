@@ -6,7 +6,7 @@ export const LEGAL_UPDATED = "4 December 2026";
 
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
   return <div className="legal">
-    <header className="legal-top"><Link className="lp-wordmark" href="/">clipflow<span className="lp-dot">.</span></Link><nav><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></header>
+    <header className="legal-top"><Link className="lp-wordmark" href="/">clipment<span className="lp-dot">.</span></Link><nav><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></header>
     <main className="legal-body">
       <h1>{title}</h1>
       <p className="legal-updated">Last updated {LEGAL_UPDATED}</p>

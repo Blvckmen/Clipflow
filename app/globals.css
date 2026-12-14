@@ -218,7 +218,7 @@ dialog:has(>.ac),dialog:has(>div>.ac){width:min(760px,calc(100vw - 32px))}
 .ac-why{color:#f4b860}
 .ac-list .tag{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 @media(max-width:540px){.ac-label{width:100%}.ac-shot{flex-basis:84px}}
-/* Signed-out home (app/landing.tsx) and the top of Home (app/home-hero.tsx), after the ClipFlow 2.0 Phase 15 design:
+/* Signed-out home (app/landing.tsx) and the top of Home (app/home-hero.tsx), after the Clipment 2.0 Phase 15 design:
    matte graphite, editorial type, restrained lime. No motion. */
 .lp{min-height:100vh;display:flex;flex-direction:column;background:radial-gradient(1200px 600px at 85% -10%,#1b2414 0,transparent 60%),var(--bg);color:var(--text)}
 .lp-skip{position:absolute;left:12px;top:-60px;background:var(--lime);color:#0b0e12;padding:8px 12px;border-radius:8px;font-weight:700;z-index:5}.lp-skip:focus{top:12px}
@@ -1154,7 +1154,7 @@ button.account-streamers{max-width:none;justify-self:start}
 .pc-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:4px 0 14px}
 .pc-controls>button{display:inline-flex;align-items:center;gap:6px}
 .pc-controls>small{flex-basis:100%;color:var(--muted)}
-/* Settings in categories (app/settings-nav.tsx), after the ClipFlow 2.0 Phase 14 design: a menu, one category at a
+/* Settings in categories (app/settings-nav.tsx), after the Clipment 2.0 Phase 14 design: a menu, one category at a
    time, each setting a row with its control on the right, switches for on/off. Calm: no gradients or effects. */
 .settings-layout{display:grid;grid-template-columns:232px minmax(0,1fr);gap:28px;align-items:start;max-width:1120px}
 .settings-menu{display:flex;flex-direction:column;gap:6px;position:sticky;top:16px}

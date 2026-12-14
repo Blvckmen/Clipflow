@@ -35,6 +35,6 @@ export async function GET(request:Request){
   return back("connected="+encodeURIComponent(row?.platform??q.get("connected")??"account")+(row?"&account="+encodeURIComponent(row.username):""));
  }catch(error){
   console.error("Zernio connect callback failed",error);
-  return back("connect_error="+encodeURIComponent("Connected, but Clipflow couldn't read the account from Zernio. Press Refresh under Connections."));
+  return back("connect_error="+encodeURIComponent("Connected, but Clipment couldn't read the account from Zernio. Press Refresh under Connections."));
  }
 }

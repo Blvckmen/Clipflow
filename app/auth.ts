@@ -10,9 +10,9 @@ export type User = { userId: string; displayName: string };
 //   "sites"  (default) — headers injected by Codex Sites hosting (and the local mock sign-in).
 //   "access" — a Cloudflare Access token, for self-hosting on Cloudflare. Sites headers are ignored there,
 //              because off Sites nothing stops a client from sending them itself.
-//   "app"    — only Clipflow's own sign-in (Sign in with Twitch), once Access no longer guards the dashboard
+//   "app"    — only Clipment's own sign-in (Sign in with Twitch), once Access no longer guards the dashboard
 //              (CLIPFLOW_PUBLIC in the deploy). Sites headers and Access tokens are both ignored.
-// Clipflow's own session cookie is checked first in every mode.
+// Clipment's own session cookie is checked first in every mode.
 const config = env;
 export const authMode = () => (config.AUTH_MODE === "access" ? "access" : config.AUTH_MODE === "app" ? "app" : "sites");
 
@@ -27,7 +27,7 @@ async function accessKeys(teamDomain: string, refresh = false) {
   return certs.keys;
 }
 
-// Clipflow's own sign-in (Sign in with Twitch, app/api/auth/*): a session cookie whose token's hash is in sessions.
+// Clipment's own sign-in (Sign in with Twitch, app/api/auth/*): a session cookie whose token's hash is in sessions.
 // Checked first in every mode; the database decides, so a made-up cookie is just signed out.
 async function sessionUser(): Promise<User | null> {
   const token = readCookie((await headers()).get("cookie"), SESSION_COOKIE);
@@ -38,7 +38,7 @@ async function sessionUser(): Promise<User | null> {
   } catch (error) { console.error("Session lookup failed", error); return null; }
 }
 
-// Signed in with Clipflow's own sign-in (not Access or Sites): the dashboard then offers Sign out.
+// Signed in with Clipment's own sign-in (not Access or Sites): the dashboard then offers Sign out.
 export async function signedInWithApp() { return !!(await sessionUser()); }
 
 export async function currentUser(): Promise<User | null> {
@@ -66,7 +66,7 @@ export async function currentUser(): Promise<User | null> {
 }
 
 // Where the dashboard should send a signed-out visitor.
-// With the site's Twitch app or Google client set up, Clipflow's own sign-in; else as before.
+// With the site's Twitch app or Google client set up, Clipment's own sign-in; else as before.
 export const twitchApp = () => { const e = config as { TWITCH_CLIENT_ID?: string; TWITCH_CLIENT_SECRET?: string }; return e.TWITCH_CLIENT_ID && e.TWITCH_CLIENT_SECRET ? { clientId: e.TWITCH_CLIENT_ID, clientSecret: e.TWITCH_CLIENT_SECRET } : null; };
 export const twitchSignIn = () => !!twitchApp();
 // Sign in with Google: the site's Google OAuth client (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET).

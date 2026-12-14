@@ -1,5 +1,5 @@
 "use client";
-// The top of Home (after the ClipFlow 2.0 Phase 15 design): a welcome with the workspace's numbers, the way to the
+// The top of Home (after the Clipment 2.0 Phase 15 design): a welcome with the workspace's numbers, the way to the
 // usual next steps, and three clips to pick up (waiting for review first, then the newest). A clip opens in the editor
 // when it can be edited, else in the library. Numbers the dashboard doesn't have yet show as "—", never as 0.
 import { ArrowRight, Film, Radio, Settings2 } from "lucide-react";

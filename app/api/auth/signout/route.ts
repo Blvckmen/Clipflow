@@ -1,7 +1,7 @@
 import { database } from "../../../../db/raw";
 import { SESSION_COOKIE, cookie, isToken, readCookie, sha256 } from "../../../../lib/app-auth.mjs";
 export const dynamic="force-dynamic";
-// Ends this browser's Clipflow session (its row and its cookie). POST only, so a link on another site can't sign
+// Ends this browser's Clipment session (its row and its cookie). POST only, so a link on another site can't sign
 // anyone out.
 export async function POST(request:Request){
  const url=new URL(request.url),token=readCookie(request.headers.get("cookie"),SESSION_COOKIE);

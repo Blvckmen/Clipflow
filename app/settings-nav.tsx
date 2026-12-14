@@ -1,7 +1,7 @@
 "use client";
 import { SHOWN } from "../lib/shown-features.mjs";
 
-// Settings in short categories (after the ClipFlow 2.0 Phase 14 design): a menu on the left, the chosen category on
+// Settings in short categories (after the Clipment 2.0 Phase 14 design): a menu on the left, the chosen category on
 // the right, and who each one applies to. The workspace settings still save together with the bar at the bottom, so
 // switching category never loses a change.
 export type SettingsTab = "clips" | "look" | "moments" | "posting" | "recordings" | "pc" | "team" | "plan" | "account";

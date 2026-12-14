@@ -1,7 +1,7 @@
 "use client";
 // "Post it yourself in the TikTok app": past TikTok's 15 videos a day from apps, a clip can still go out by hand.
 // On a phone the video goes to the share sheet (pick TikTok) with the caption on the clipboard; on a computer it is
-// downloaded and TikTok's upload page opens. Then "Mark as posted" tells Clipflow, so it isn't sent there again.
+// downloaded and TikTok's upload page opens. Then "Mark as posted" tells Clipment, so it isn't sent there again.
 import { useState } from "react";
 import { Check, Copy, Loader2, Smartphone } from "lucide-react";
 
@@ -50,7 +50,7 @@ export function ShareClip({ clipId, caption, tiktokAccounts, busy, onMarked }: {
     </div>
     {note && <p className="hint" role="status">{note}</p>}
     {(state === "shared" || state === "downloaded") && tiktokAccounts.length > 0 && <div className="share-mark">
-      <span>Posted it? Tell Clipflow which page, so it isn&apos;t sent there automatically too:</span>
+      <span>Posted it? Tell Clipment which page, so it isn&apos;t sent there automatically too:</span>
       <select value={account} onChange={e => setAccount(e.target.value)}>{tiktokAccounts.map(a => <option key={a.id} value={a.id}>@{a.username}</option>)}</select>
       <button className="secondary" type="button" disabled={busy || !account} onClick={() => onMarked(account)}><Check size={14} />Mark as posted</button>
     </div>}

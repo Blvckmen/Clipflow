@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { LEGAL_CONTACT, LegalPage } from "../legal";
 
-export const metadata: Metadata = { title: "Privacy policy — Clipflow" };
+export const metadata: Metadata = { title: "Privacy policy — Clipment" };
 
-// What Clipflow keeps, why, who else sees it, how long, and how to get it or delete it. Keep it true to the code:
+// What Clipment keeps, why, who else sees it, how long, and how to get it or delete it. Keep it true to the code:
 // lib/account-data.ts (export and delete), lib/team.mjs (team review), the deploy's providers.
 export default function PrivacyPage() {
   return <LegalPage title="Privacy policy">
-    <p>Clipflow turns live streams and recordings into short clips. This page explains what it keeps about you and what it does with it. In short: your workspace is private to you and the people you invite, nothing is sold, and you can download or delete everything at any time.</p>
+    <p>Clipment turns live streams and recordings into short clips. This page explains what it keeps about you and what it does with it. In short: your workspace is private to you and the people you invite, nothing is sold, and you can download or delete everything at any time.</p>
 
     <h2>What we keep</h2>
     <ul>
@@ -16,13 +16,13 @@ export default function PrivacyPage() {
       <li><b>Connected accounts.</b> If you connect TikTok, Instagram, or YouTube to post clips, we keep what&apos;s needed to post for you. Any access token is stored encrypted. Discord alert links are stored encrypted too.</li>
       <li><b>Team review.</b> If you invite clippers, or join someone&apos;s team, we keep your name as shown to the team, your reactions and notes on clips, and any reaction recordings you make. A reaction recording can include your camera and voice.</li>
       <li><b>The worker on your PC.</b> The worker records streams and makes clips on your own computer. It sends the dashboard the clips, their source footage, and status reports (what it&apos;s doing, and your PC&apos;s cores and memory).</li>
-      <li><b>Which dashboard pages you open.</b> A count per page per day, at most one for each browser tab (for example, Library opened in 3 sessions on a Monday), so we can see which parts of Clipflow get used and improve those. Nothing about what&apos;s on the page, and nothing outside Clipflow.</li>
+      <li><b>Which dashboard pages you open.</b> A count per page per day, at most one for each browser tab (for example, Library opened in 3 sessions on a Monday), so we can see which parts of Clipment get used and improve those. Nothing about what&apos;s on the page, and nothing outside Clipment.</li>
       <li><b>When your channels were live.</b> The times your PC saw each channel you added go live and go offline, and whether it was recording then, so Recordings can show how much of each stream was captured. Kept 35 days.</li>
       <li><b>One cookie.</b> A sign-in cookie keeps you signed in for up to 30 days. Only a hash of it is stored on our side. There are no advertising or tracking cookies.</li>
     </ul>
 
     <h2>How it&apos;s used</h2>
-    <p>Only to run Clipflow for you:</p>
+    <p>Only to run Clipment for you:</p>
     <ul>
       <li>finding moments;</li>
       <li>making, editing, and storing clips;</li>
@@ -59,7 +59,7 @@ export default function PrivacyPage() {
     </ul>
 
     <h2>Children</h2>
-    <p>Clipflow isn&apos;t meant for anyone under 13, or under the age the platforms you post to require.</p>
+    <p>Clipment isn&apos;t meant for anyone under 13, or under the age the platforms you post to require.</p>
 
     <h2>Changes</h2>
     <p>If this policy changes in a way that matters, the date above changes and we&apos;ll tell you in the dashboard.</p>

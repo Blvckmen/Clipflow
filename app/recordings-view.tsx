@@ -223,7 +223,7 @@ function RecordingPlayer({ r, requests, storage, busy, workerOnline, duration, m
           {onClipAndEdit && storage && <button className="primary" disabled={busy || editWaiting || !valid || (total > 0 && (start ?? 0) >= total)} title="Cut this moment first, then open it in the editor" onClick={async () => { if (start != null && end != null && await onClipAndEdit(r.id, start, end)) { setStart(null); setEnd(null); setStartText(""); setEndText(""); } }}><Pencil size={15} />{editWaiting ? "Making your clip…" : "Clip this and edit"}</button>}
         </div>
       </div>}
-      {r.state !== "failed" && <div className="best-moments"><Sparkles size={18} /><div><strong>Let Clipflow choose</strong><small>Finds the loudest, busiest moments{signals?.chat.some(c => c > 0) ? " (audio and chat)" : ""} and makes {duration}s clips of them.</small></div>
+      {r.state !== "failed" && <div className="best-moments"><Sparkles size={18} /><div><strong>Let Clipment choose</strong><small>Finds the loudest, busiest moments{signals?.chat.some(c => c > 0) ? " (audio and chat)" : ""} and makes {duration}s clips of them.</small></div>
         <select aria-label="How many clips" value={count} onChange={e => setCount(Number(e.target.value))}>{[1, 3, 5, 8, 10].map(n => <option key={n} value={n}>{n} clip{n === 1 ? "" : "s"}</option>)}</select>
         <button className="secondary" disabled={busy} onClick={() => void mutate({ action: "findMoments", recordingId: r.id, count })}>Find best moments</button></div>}
       {!workerOnline && r.state !== "failed" && <div className="subtle-note">Your worker PC is offline. Clips are made from the full-quality recording on it, so requests wait until it is back.</div>}

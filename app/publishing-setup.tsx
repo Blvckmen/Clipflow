@@ -50,7 +50,7 @@ export function ZernioPanel({ publishing, accounts, busy, mutate, brand, row }: 
           <div className="key-list">{keys.map(k => <div key={k.id} className="key-row">
             <span><strong>{k.label}</strong><small className={k.last_error ? "engine-error" : "muted"}>{k.accounts} account{k.accounts === 1 ? "" : "s"}{k.last_error ? " · " + k.last_error : ""}</small></span>
             {removing === k.id
-              ? <span className="key-confirm"><small>Remove this key and its {k.accounts} account{k.accounts === 1 ? "" : "s"} from Clipflow? They stay connected on Zernio.</small><button className="danger" disabled={busy} onClick={async () => { if (await mutate({ action: "removeZernioKey", id: k.id })) setRemoving(null); }}>Remove</button><button className="secondary" onClick={() => setRemoving(null)}>Cancel</button></span>
+              ? <span className="key-confirm"><small>Remove this key and its {k.accounts} account{k.accounts === 1 ? "" : "s"} from Clipment? They stay connected on Zernio.</small><button className="danger" disabled={busy} onClick={async () => { if (await mutate({ action: "removeZernioKey", id: k.id })) setRemoving(null); }}>Remove</button><button className="secondary" onClick={() => setRemoving(null)}>Cancel</button></span>
               : <button className="icon-button" aria-label={"Remove key " + k.label} title="Remove key" disabled={busy} onClick={() => setRemoving(k.id)}><Trash2 size={15} /></button>}
           </div>)}</div>
           {adding ? keyForm : <button className="text-button add-key" onClick={() => setAdding(true)}><Plus size={14} />Add another Zernio key</button>}</>}

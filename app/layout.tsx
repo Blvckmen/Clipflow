@@ -3,7 +3,7 @@ import "./globals.css";
 import EmojiAssist from "./emoji-assist";
 
 export const metadata: Metadata = {
-  title: "Clipflow — Stream control",
+  title: "Clipment — Stream control",
   description: "Manage your streamers, clipping preferences, and publishing workspace.",
   icons: {
     icon: "/favicon.svg",

@@ -1,6 +1,6 @@
 "use client";
 // The Analytics page: how posts are doing on the platforms (views, likes, comments, from Zernio about hourly) and
-// what Clipflow did (clips captured and reviewed, posts published), overall, per streamer and per account.
+// what Clipment did (clips captured and reviewed, posts published), overall, per streamer and per account.
 import { useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 
@@ -46,7 +46,7 @@ function WhatWorks({ insights }: { insights: NonNullable<Analytics["insights"]> 
   // "4 vs 12 posts" when both sides are known (the group, then what it was compared with); an early sign says so.
   const item = (f: Finding) => <li key={f.kind} className={f.early ? "early" : undefined}>{f.early && <span className="tag amber">Early sign</span>} {f.text} <small className="muted">({f.other !== undefined ? f.n + " vs " + f.other : f.n} posts)</small></li>;
   return <section className="panel what-works"><div className="panel-heading"><div><h2>What works</h2><p>From {insights.measured} measured post{insights.measured === 1 ? "" : "s"}: typical (median) views, compared{anyEarly ? ". An early sign rests on fewer than 8 posts on one side, so a few more posts can change it." : ""}</p></div></div>
-    {empty ? <div className="empty"><p>Clipflow needs at least 10 measured posts{insights.measured ? " (" + insights.measured + " so far)" : ""} before it can say which kinds of clips do best. It keeps learning as views come in.</p></div>
+    {empty ? <div className="empty"><p>Clipment needs at least 10 measured posts{insights.measured ? " (" + insights.measured + " so far)" : ""} before it can say which kinds of clips do best. It keeps learning as views come in.</p></div>
       : <div className="what-works-body">
         {insights.all.length > 0 && <div className="what-works-group"><strong>All streamers</strong><ul>{insights.all.map(item)}</ul></div>}
         {insights.streamers.map(s => <div key={s.id} className="what-works-group"><strong>{s.name}</strong><ul>
@@ -65,7 +65,7 @@ export function AnalyticsView({ analytics, hasAccounts, brand, platformName, onC
   if (!analytics?.totals || !analytics.clips) return <section className="panel"><div className="empty tall"><h3>Loading analytics…</h3></div></section>;
   const t = analytics.totals, c = analytics.clips;
   const engagement = t.views ? ((t.likes ?? 0) + (t.comments ?? 0) + (t.shares ?? 0) + (t.saves ?? 0)) / t.views : null;
-  const status = analytics.noAccess ? "Your Zernio plan doesn't include analytics, so views and likes can't be read. Clipflow's own numbers below still update."
+  const status = analytics.noAccess ? "Your Zernio plan doesn't include analytics, so views and likes can't be read. Clipment's own numbers below still update."
     : !t.published ? "Views, likes and comments appear here once clips are posted."
     : t.measured ? "Views, likes and comments come from the platforms through Zernio, refreshed about hourly" + ((analytics.syncedAt ?? t.metrics_at) ? "; last read " + when((analytics.syncedAt ?? t.metrics_at)!) : "") + "."
     : "Posts are published; their first numbers arrive within about an hour.";

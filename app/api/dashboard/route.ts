@@ -102,7 +102,7 @@ const actionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("captionsAll"),on:z.boolean(),scope:z.enum(["unposted","all"]).default("unposted")}),
  // Adds one more Zernio API key (a separate Zernio account). It is checked with Zernio before it is saved.
  z.object({action:z.literal("addZernioKey"),key:z.string().trim().min(10).max(300)}),
- // Removes a key and the accounts connected under it from Clipflow (they stay connected on Zernio).
+ // Removes a key and the accounts connected under it from Clipment (they stay connected on Zernio).
  z.object({action:z.literal("removeZernioKey"),id:z.string().min(1).max(80)}),
  // Posting options for one account (TikTok mode and privacy, YouTube visibility).
  z.object({action:z.literal("accountOptions"),id:z.string().uuid(),options:optionsSchema}),
@@ -179,7 +179,7 @@ const loadParts=async(db:D1Database,owner:string,want:Set<Part>)=>{
   return {autocutStats:{total:sum("total"),kept:sum("kept"),edited:sum("edited"),discarded:sum("discarded"),manual:sum("manual"),good:sum("good"),missed:sum("missed"),notInteresting:sum("notInteresting"),byStreamer:Object.fromEntries(m.map((x,i)=>[String(x.streamer_id),rows[i]]))},
    ratingSamples:r.map(x=>Number(x.rating)).filter(Number.isFinite)};
  }));
- // Settings → Recordings: what the files Clipflow tracks add up to.
+ // Settings → Recordings: what the files Clipment tracks add up to.
  if(want.has("storage"))jobs.push(db.prepare("SELECT (SELECT coalesce(sum(size),0) FROM clips WHERE owner=?) AS clips,(SELECT coalesce(sum(source_size),0) FROM clips WHERE owner=? AND source_key IS NOT NULL) AS sources,(SELECT coalesce(sum(size),0) FROM recordings WHERE owner=?) AS recordings,(SELECT coalesce(sum(size),0) FROM backgrounds WHERE owner=?) AS backgrounds,(SELECT coalesce(sum(size),0) FROM highlights WHERE owner=? AND file_key IS NOT NULL) AS highlights,(SELECT count(*) FROM clips WHERE owner=? AND file_key IS NOT NULL) AS storedClips,(SELECT count(*) FROM clips WHERE owner=?) AS totalClips").bind(owner,owner,owner,owner,owner,owner,owner).first<Record<string,number>>()
   .then(t=>({storageUsage:{...(t??{}),estimatedBytes:Number(t?.clips??0)+Number(t?.sources??0)+Number(t?.recordings??0)+Number(t?.backgrounds??0)+Number(t?.highlights??0)}})));
  // Why clips were rejected lately (lib/reject-reasons.mjs), for the line above the library.
@@ -438,7 +438,7 @@ export async function POST(request:Request){
     let url=payload.url??"";
     if(payload.op==="test"){const row=await db.prepare("SELECT discord_webhook_enc FROM preferences WHERE owner=?").bind(owner).first<{discord_webhook_enc:string|null}>();if(!row?.discord_webhook_enc)return Response.json({error:"Connect a Discord webhook first."},{status:409});url=await decrypt(row.discord_webhook_enc,env.TOKEN_KEY);}
     else if(!isDiscordWebhook(url))return Response.json({error:"Paste a Discord webhook link: in your server, Server Settings, Integrations, Webhooks, New Webhook, Copy Webhook URL."},{status:400});
-    const problem=await sendDiscord(url,payload.op==="test"?"\u{1F44B} Test from Clipflow: review alerts reach this channel.":"\u{2705} Clipflow will post here when clips are waiting for your review.");
+    const problem=await sendDiscord(url,payload.op==="test"?"\u{1F44B} Test from Clipment: review alerts reach this channel.":"\u{2705} Clipment will post here when clips are waiting for your review.");
     if(problem)return Response.json({error:problem},{status:502});
     if(payload.op==="connect")statements.push(db.prepare("INSERT INTO preferences (owner,mode,discord_webhook_enc) VALUES (?,'review',?) ON CONFLICT(owner) DO UPDATE SET discord_webhook_enc=excluded.discord_webhook_enc,alert_error=NULL").bind(owner,await encrypt(url.trim(),env.TOKEN_KEY)));
     message=payload.op==="test"?"Sent a test message to your Discord.":"Discord alerts are on. A test message was sent to the channel.";
@@ -503,7 +503,7 @@ export async function POST(request:Request){
    if(!clip)return Response.json({error:"Clip not found."},{status:404});
    if(!["audio","chat","interval"].includes(clip.reason??""))return Response.json({error:"Feedback is available for automatically selected clips."},{status:400});
    await db.prepare("UPDATE clips SET moment_feedback=? WHERE id=? AND owner=?").bind(payload.feedback,payload.id,owner).run();
-   return Response.json({ok:true,message:"Thanks. Clipflow will use this feedback to tune future picks for this channel."});
+   return Response.json({ok:true,message:"Thanks. Clipment will use this feedback to tune future picks for this channel."});
   }
   if(payload.action==="rejectReason"){
    // Only for a clip that is rejected; quiet, like reviews.
@@ -716,7 +716,7 @@ export async function POST(request:Request){
    const account=await db.prepare("SELECT username,platform FROM accounts WHERE id=? AND owner=?").bind(payload.accountId,owner).first<{username:string;platform:string}>();
    if(!account)return Response.json({error:"That account is not connected."},{status:404});
    const {results:existing}=await db.prepare("SELECT id,state,round FROM posts WHERE clip_id=? AND account_id=?").bind(payload.id,payload.accountId).all<{id:string;state:string;round:number}>();
-   if(existing.some(p=>p.state==="processing"))return Response.json({error:"Clipflow is already sending this clip to @"+account.username+" (the platform may be holding it). It will finish on its own."},{status:409});
+   if(existing.some(p=>p.state==="processing"))return Response.json({error:"Clipment is already sending this clip to @"+account.username+" (the platform may be holding it). It will finish on its own."},{status:409});
    const waiting=existing.find(p=>p.state==="queued"||p.state==="failed"||p.state==="review"||p.state==="skipped");
    // A post waiting in the queue becomes the posted one; otherwise the hand-made post is recorded as a new round.
    if(waiting)statements.push(db.prepare("UPDATE posts SET state='published',published_at=?,updated_at=?,error=NULL,container_id=NULL,media_id=NULL,permalink=NULL WHERE id=?").bind(iso,iso,waiting.id));

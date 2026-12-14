@@ -45,7 +45,7 @@ export function AutocutDialog({ clips: given, onMade, trim, more = [] }: { clips
     let live = true;
     const q = new URLSearchParams({ clips: ids.join(","), mode, length, pace, ...(trimParam && { trim: trimParam }) });
     fetch("/api/autocuts?" + q).then(async r => { const body = await r.json().catch(() => ({})) as { plans?: Plan[]; error?: string }; if (live) setResult({ key, ...(r.ok ? { plans: body.plans } : { error: body.error ?? "Couldn't plan this montage." }) }); })
-      .catch(() => { if (live) setResult({ key, error: "Couldn't reach Clipflow." }); });
+      .catch(() => { if (live) setResult({ key, error: "Couldn't reach Clipment." }); });
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- key covers ids, mode, length and pace
   const loading = result?.key !== key, plans = loading ? null : result?.plans ?? null;
