@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Clipflow — Stream control",
+  title: "Clipment — Stream control",
   description: "Manage your streamers, clipping preferences, and publishing workspace.",
   other: {
     "codex-preview": "development",

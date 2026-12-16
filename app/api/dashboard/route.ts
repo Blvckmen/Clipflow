@@ -81,7 +81,7 @@ export async function POST(request:Request){
    if(!account)return Response.json({error:"That account is not connected."},{status:404});
    // Posts not yet sent are dropped with the account; published history is kept.
    statements.push(db.prepare("DELETE FROM posts WHERE account_id=? AND state IN ('queued','processing','failed')").bind(account.id),db.prepare("DELETE FROM accounts WHERE id=?").bind(account.id));
-   message="Disconnected Instagram account @"+account.username+". Remove Clipflow under Instagram settings → Apps and websites to revoke its access fully.";
+   message="Disconnected Instagram account @"+account.username+". Remove Clipment under Instagram settings → Apps and websites to revoke its access fully.";
   }
   if(payload.action==="retryPost"){
    const post=await db.prepare("SELECT state FROM posts WHERE id=? AND owner=?").bind(payload.id,owner).first<{state:string}>();

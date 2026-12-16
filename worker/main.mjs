@@ -256,7 +256,7 @@ async function shutdown() {
 }
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
-console.log("Clipflow worker polling", origin.origin, "every", pollMs / 1000, "seconds");
+console.log("Clipment worker polling", origin.origin, "every", pollMs / 1000, "seconds");
 let checking = false;
 sessionTimer = setInterval(() => {
   if (stopping || checking) return;
