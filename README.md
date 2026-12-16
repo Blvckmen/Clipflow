@@ -1,126 +1,92 @@
-# vinext-starter
+# Clipflow
 
-A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
+Clipflow turns live streams into short vertical clips and posts them for you.
 
-## Prerequisites
+You add the Twitch, YouTube or Kick channels you want to follow. A worker on your own machine watches them, records whoever is live and cuts a clip when something happens. It then frames the clip to 9:16, adds captions and uploads it to the dashboard. There you approve or reject each clip, and approved clips are published to Instagram as Reels.
 
-- Node.js `>=22.13.0`
-- Portable: Windows, macOS, or Linux; no Bash required
-- Managed Linux: managed Linux runtime with Bash, `flock`, `curl`, `sha256sum`, and GNU `timeout`
-- Git is required only for publishing
+It has two parts:
 
-## Sites Lifecycle
+| Part | Where it runs | What it does |
+| --- | --- | --- |
+| **Dashboard** (this folder) | Cloudflare Workers | Channels, settings, the clip review queue, connected accounts, publishing |
+| **Clip worker** (`worker/`) | Your own machine, in Docker or as a Windows task | Live checks, recording, highlight detection, transcription, rendering |
 
-The Sites initializer copies the shared starter and selects managed-linux only when `SITES_MANAGED_LINUX_CONTAINER=1`; otherwise it selects portable. It saves the selection only in ignored `.sites-runtime/execution-profile.json`. Both profiles copy/configure first, then use the plugin's separate `install-dependencies.mjs` step to measure installation independently. Edit source under `app/` and follow the Sites skill for installation, preview, builds, and publishing.
+The split exists because a Cloudflare Worker can't run FFmpeg or hold a stream open for hours. The worker does that heavy media work on hardware you control and talks to the dashboard over a small authenticated API.
 
-Run `node <plugin-root>/scripts/configure-execution-profile.mjs` only when the profile is unknown for the current checkout and environment. Profile changes do not alter tracked source or require reinstalling otherwise-valid dependencies; restart an existing preview to use the new selection. Do not commit or upload `.sites-runtime/`.
+## How a clip is made
 
-This starter does not use `wrangler.jsonc`.
+1. **Live check.** Each enabled channel is checked every `LIVE_CHECK_SECONDS` with `streamlink --json`, which downloads no media. The result is reported to the dashboard as live, recording, offline or check failed.
+2. **Rolling buffer.** Each live channel is recorded into a buffer of the last 240 seconds, kept on disk as 6-second segments. Clips are cut from this buffer, so the moment that triggered a clip is never missed.
+3. **Highlight detection.** A clip is triggered in one of two ways:
+   - **Twitch chat spike.** Chat is read anonymously. A spike is at least 6 messages in 10 seconds *and* 2.5× the channel's typical rate, measured as the median over the last 5 minutes.
+   - **Loudest moment.** This works on every platform. If nothing has been clipped for a while, the loudest recent stretch is taken instead. Kick and YouTube rely on this alone, because reading their chat needs registered API apps.
+4. **Placement and edges.** The worker places the clip using loudness plus chat activity 4 seconds later, since viewers react after the moment. It then moves the start and end to the nearest sentence boundary in the transcript.
+5. **Render.** The transcript comes from faster-whisper and is reused for the captions. FFmpeg renders the clip at 720×1280, using blurred-background, centre-crop or letterbox framing.
+6. **Upload.** The worker reports the clip, then uploads the file. The dashboard accepts the upload only if its SHA-256 and size match what was reported, and stores it in R2.
+7. **Review.** In review mode new clips wait in the Clip library. In automatic mode they are approved as they arrive. Each clip records its trigger: chat spike or loudest moment.
+8. **Publish.** A once-a-minute cron trigger posts approved clips as Instagram Reels. It respects your daily limit and Instagram's own 24-hour limit.
 
-`install:ci` runs `npm ci` once against the shared lockfile, disables parent-workspace discovery, and includes required dev/optional dependencies despite production/omit settings. Sharp defaults to prebuilt binaries unless explicitly configured otherwise. Do not overlap installers.
+Worker settings and their defaults are documented in [`worker/README.md`](worker/README.md).
 
-- **Portable:** Preserve host HOME, npm cache, registry, proxy, temporary paths, retry/concurrency settings, and lifecycle-script policy. Use `--prefer-offline --no-audit --no-fund`.
-- **Managed Linux:** Use the existing project-local HOME/cache/tmp setup and Linux install lock, tarball preflight, and timeout. Restore the image-seeded npm cache only when its lockfile hash matches; retain network fallback. Builds keep their existing timeout. These helpers are not invoked by the portable profile.
+## Stack
 
-`scripts/sites-env.mjs` preserves the caller's HOME, npm cache, proxy, XDG, and temporary-directory configuration while defaulting Wrangler and Miniflare state to the checkout. If npm reports an unwritable cache, select a writable path with `npm_config_cache` for that install. The `dev` and `start` scripts also keep Wrangler logs inside the checkout. Generated `.sites-runtime/` and `.wrangler/` directories are disposable and ignored by Git.
+- **Dashboard:**
+  - Next.js (App Router) on [vinext](https://github.com/cloudflare/vinext), React 19, TypeScript
+  - Tailwind CSS 4, shadcn/ui, Radix UI, React Hook Form, Zod, Recharts
+- **Data:** Cloudflare D1 (SQLite) with Drizzle ORM migrations. Clip files are kept in Cloudflare R2.
+- **Sign-in:** Cloudflare Access, with every Access JWT verified against the team's signing keys and the application's audience tag.
+- **Worker:** Node.js 24, FFmpeg, streamlink, faster-whisper (Python), and a local SQLite queue. It runs in Docker or as an always-on Windows scheduled task.
+- **Publishing:** Instagram API with Instagram Login.
 
-On portable, `npm run dev` uses `vinext dev` with HMR, starting at port 5173. Vinext records the running server in ignored `.vinext/` state, rejects an ordinary duplicate launch, and recovers stale state after a stopped process; exactly simultaneous starts can race. Pass `--port <port>` or `--hostname <host>` after `npm run dev --` when needed; keep portable previews on loopback.
+## Security choices
 
-For browser QA on managed Linux, use `sites-preview start`. The project's dev script runs Vite and accepts the supervisor's `--host 0.0.0.0 --port 4173 --strictPort` arguments. The internal browser uses `http://terminal.local:4173/`; it is not a user-facing URL. The supervisor owns the preview lifecycle. The ignored local profile survives the supervisor's cleared process environment.
+- **Worker tokens.** Only the token's SHA-256 is stored, and the token is shown once. Creating a new token revokes the old one. The worker uses this bearer token, not Access, so `/api/worker/*` is exempt from the Access policy.
+- **Identity.** In `access` mode, identity comes only from a verified `Cf-Access-Jwt-Assertion`. Any identity headers a client sends are ignored. Every query is scoped to the signed-in user.
+- **Instagram tokens** are encrypted with AES-GCM (`TOKEN_KEY`) and never reach the browser. Long-lived tokens are refreshed before they expire, and an account whose token is revoked is marked for reconnection.
+- **Media links.** Instagram downloads each video from a signed link (`MEDIA_KEY`) that expires after three hours. The R2 bucket is never public.
+- **No duplicate posts.** There is one post row per clip per platform, and a container Instagram has already published is never published again.
 
-The portable profile simulates ChatGPT sign-in only for loopback development requests. Visit `/signin-with-chatgpt?return_to=/` to sign in as `local_seedy` (`seedy@sites.test`, display name `Seedy`) and `/signout-with-chatgpt?return_to=/` to sign out. The development cookie preserves that identity across server restarts. Mock auth is disabled in the managed-linux profile and is not included in production builds; hosted authentication remains dispatch-owned.
+## Run it locally
 
-The Worker uses `vinext/server/fetch-handler`, including Vinext's config-aware image handling. After building, `npm start` runs that Worker locally through Wrangler on `127.0.0.1`, sharing `.wrangler/state` with dev preview and local D1 migrations; it does not deploy the site or simulate sign-in. Use the URL printed by the server. Pass `npm start -- --port <port>` to select a different built-preview port.
-
-Local previews use Miniflare's placeholder `Request.cf` metadata without a network lookup. Set `CLOUDFLARE_CF_FETCH_ENABLED=true` to opt into fetching preview metadata; this setting does not change hosted request metadata.
-
-Local tool usage metrics are disabled by default. Set `WRANGLER_SEND_METRICS=true` to opt in.
-
-## Included Shape
-
-- edit site code under `app/`
-- `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/index.ts` reads the D1 binding from the Cloudflare Worker environment
-- `db/schema.ts` starts intentionally empty
-- `@cloudflare/workers-types` provides Worker types; `cloudflare-env.d.ts` declares optional `DB`/`BUCKET` bindings—update these declarations if binding names change
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
-
-The user ID is stable for the same user on the same Site and different across Sites. Use it as the durable user key; use email and name for display or contact purposes.
-
-SIWC-authenticated workspace sites may also receive `oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty `name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by `oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get("oai-authenticated-user-id");
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use the returned `userId` as the stable user key for user-owned records; do not use email as a durable identifier.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send anonymous visitors through Sign in with ChatGPT.
-- In a Server Component, start sign-in with `<a href={chatGPTSignInPath(returnTo)} target="_top">`. The auth helper module is server-only; do not import it into a Client Component.
-- Do not use `fetch`, XHR, a client-side router, or a framework link that can prefetch the sign-in route. SIWC must start as a top-level navigation.
-- Never request the AuthAPI authorization endpoint directly. The dispatch-owned `/signin-with-chatgpt` route must start the SIWC flow.
-- Use `chatGPTSignOutPath(returnTo)` for browser sign-out links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the OAuth cookies, and identity header injection. Do not implement app routes for those reserved paths. Routes that do not import and call the helper remain anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the Sites hosting platform's access policy controls for workspace-wide restrictions, or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Local D1 migrations
-
-For a D1-backed local preview, generate SQL with `npm run db:generate`. Build once through the Sites skill's build entrypoint (or `npm run build` for standalone use) to generate `dist/server/wrangler.json`, rebuilding if bindings change. From the project root, apply each pending migration in order:
+You need Node.js 22.13 or later.
 
 ```sh
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_example.sql
+npm run install:ci   # one locked install
+npm run dev          # dashboard with hot reload, from port 5173
 ```
 
-Replace the filename with the pending migration and `DB` with your D1 binding name if different. Use `.wrangler/state`, not `.wrangler/state/v3`; Wrangler adds the versioned directories. Do not replay migrations already applied locally. This updates only the preview database; publishing applies production migrations separately.
+Local development signs you in with a mock user on loopback only; production never includes it. For D1-backed local previews, run `npm run build` and then `npm start`. After a schema change, run `npm run db:generate`.
 
-## Diagnostic Commands
+To point a worker at your local dashboard, see [`worker/README.md`](worker/README.md).
 
-- `npm run install:ci`: perform the one locked dependency install
-- `npm run dev`: start the Vite/Vinext development server
-- `npm run build`: build the deployable Sites artifact
-- `npm run start`: preview the built Worker locally with D1/R2 support
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+## Deploy
 
-When using the Sites plugin, follow its skill instructions for installation, builds, and publishing. These npm commands remain available for standalone use.
+[`DEPLOY.md`](DEPLOY.md) covers deploying to your own Cloudflare account. It includes:
 
-The portable build runs Vinext directly without a host `timeout` command. The managed-linux build uses `scripts/build-verified.sh` and its existing `SITES_BUILD_TIMEOUT` setting.
+- the one-time setup
+- the API token scopes
+- the optional Instagram app
 
-## Learn More
+In short:
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+```sh
+npm run deploy:check   # read-only check of the token and prerequisites
+npm run deploy         # build, create what's missing, migrate, deploy, smoke-test
+```
+
+## Tests
+
+```sh
+npm run test:unit         # Access JWT verification, token encryption, signed links
+npm run test:api          # dashboard API integration tests
+npm run test:publishing   # end to end against a fake Instagram (run npm run build first)
+cd worker && npm test     # scheduling, validation, framing, captions, highlight detection
+```
+
+## Status
+
+See [`IMPLEMENTATION.md`](IMPLEMENTATION.md) for what works today, what doesn't yet, and the known limits.
+
+## Use responsibly
+
+A channel being public doesn't give you the right to republish its content. Only capture and post channels you have permission to record and repost, and follow each platform's terms.

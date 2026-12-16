@@ -1,107 +1,101 @@
 # Clipflow implementation status
 
-## Working scope
+This file records what works today, what does not, and the limits to know about. For an overview and setup, see [`README.md`](README.md), [`DEPLOY.md`](DEPLOY.md) and [`worker/README.md`](worker/README.md).
 
-This is a private, persistent configuration dashboard. It saves multiple Twitch,
-YouTube, and Kick channel records, enabled/paused/stopped preferences, clipping
-duration, captions preference, daily posting limits, publishing mode, destination
-preferences, and an activity log. Records are isolated by the authenticated
-Sites user. Mutations and their audit entries are committed in D1 batches.
+## Working
 
-A self-hosted clip worker (`worker/`, see its README) can be connected with a
-per-user token created in the dashboard. Only the token's SHA-256 is stored;
-creating a new token revokes the old one. The worker reads its config from
-`GET /api/worker/config` and reports finished clips to `POST /api/worker/clips`,
-then uploads the file to `PUT /api/worker/clips/:id/file`. The upload must match
-the reported SHA-256 and size and is stored in R2 (`BUCKET`); without the bucket
-the endpoint returns 501 and the file stays on the worker. Owners stream clips
-from `GET /api/clips/:id/file` (Range supported) and can delete them, which
-removes the R2 object first. R2 has no automatic retention; clips persist until
-deleted.
+### Dashboard
 
-Live detection: while control is running, the worker checks each enabled
-streamer with `streamlink --json` (no media download) every `LIVE_CHECK_SECONDS`
-and posts live/recording/offline/error to `POST /api/worker/status`; the
-dashboard treats statuses older than 15 minutes as unchecked. Captures start
-only for streamers confirmed live. This is polling, not push: a stream can be
-detected up to one check interval late, and "error" means the check itself
-failed, not that the channel is offline. `engine.connected` means the worker
-polled within five minutes.
+- **Saved per user.** The dashboard saves each user's:
+  - Twitch, YouTube and Kick channels
+  - global control: running, paused or stopped
+  - per-channel enable and pause
+  - clip length, captions and framing: blurred background, centre crop or letterbox
+  - daily limit, review mode, destinations and post caption template
+  - an activity log
+- **Storage.** Records live in D1 and every query is scoped to the signed-in user. A change and its activity-log entry are committed in one D1 batch.
+- **Sign-in.** Sign-in follows `AUTH_MODE` (see DEPLOY.md):
+  - `access` is set by the deploy script. It accepts only a verified Cloudflare Access JWT, checked against the team's signing keys and the application's audience tag. Signing keys are cached for an hour, with at most one forced refresh a minute.
+  - `sites` is the default, for Sites hosting and the local mock sign-in.
 
-Highlights: live streamers are recorded into a rolling on-disk buffer. Twitch
-chat is read anonymously and a spike above the channel's own typical rate
-triggers a clip; otherwise the loudest recent stretch is clipped periodically.
-Kick and YouTube are audio-only because their chat needs registered API apps
-(Kick's web chat uses an undocumented token flow, deliberately not used). Clip
-edges are snapped to transcript sentence boundaries.
+### Worker connection
 
-Review: in "Review before publishing" mode new clips arrive pending; in
-automatic mode they are approved on arrival. Owners approve, reject or reset
-clips in the Clip library (filters, per-row buttons, and an Approve/Reject
-player that advances to the next pending clip). Each clip records its trigger
-(chat spike or loudest moment). Approval does not publish anything yet.
+- **Tokens.** A user creates a worker token in **Connect worker**. Only its SHA-256 is stored, and creating a new token revokes the old one.
+- **API.** The worker reads its settings from `GET /api/worker/config` and reports live status to `POST /api/worker/status`. It reports finished clips to `POST /api/worker/clips` and uploads them to `PUT /api/worker/clips/:id/file`.
+- **Uploads.** An upload must match the reported SHA-256 and size. It is then stored in R2 (`BUCKET`). Without a bucket the endpoint returns 501 and the file stays on the worker.
+- **Errors.** The worker's most recent error is shown in the dashboard with the tool's own output.
+- **Connection state.** `engine.connected` means the worker polled within the last five minutes.
 
-The publishing view is otherwise an empty state. Analytics are unavailable, not
-simulated. Integration cards describe setup; they do not perform OAuth.
-No social account connection, publishing, or metric collection runs in this
-version.
+### Capture and highlights (worker)
 
-The worker authenticates with a bearer token, not Sites sign-in. If the Site's
-private access boundary blocks unauthenticated requests before they reach the
-app, the worker cannot connect; this must be verified on the hosted Site.
+- **Live detection.** Detection is polling. Each enabled channel is checked with `streamlink --json` every `LIVE_CHECK_SECONDS`, and only channels confirmed live are recorded. A status older than 15 minutes is shown as unchecked.
+- **Rolling buffer.** Live channels are recorded into a buffer of 6-second segments, 240 seconds by default.
+- **Twitch chat spikes.** Chat is read anonymously. A spike is at least 6 messages in 10 seconds and `CHAT_SPIKE_FACTOR` (2.5) times the channel's 5-minute median.
+- **Loudest moment.** This is the fallback, and on Kick and YouTube it is the only trigger.
+- **Placement and edges.** Clips are placed using loudness plus chat 4 seconds later. Their edges are snapped to transcript sentence boundaries. faster-whisper writes the captions, and FFmpeg renders at 720×1280.
+- **Control.** Recording follows control at every poll: pausing or stopping ends recordings and cancels processing. If the dashboard can't be reached, all recordings stop.
+- **Limits and retries.** The daily limit applies per channel per UTC day. A failed recording is retried with backoff from 30 seconds up to 5 minutes, after a fresh live check.
+- **Delivery.** Reports and uploads are retried until the dashboard accepts them. Local files are deleted after `RETENTION_HOURS`.
+- **Hosting.** The worker runs in Docker, or as an always-on Windows scheduled task that restarts it when it exits.
 
-## Required production services
+### Review
 
-The dashboard's Cloudflare Worker is not a long-running FFmpeg host.
-An external service must provide:
+- **Review mode.** New clips arrive pending. In automatic mode they are approved on arrival.
+- **Clip library.** Owners can approve, reject or reset clips. The library has filters, per-row actions, and a review player that moves to the next pending clip.
+- **Triggers.** Each clip records its trigger: chat spike or loudest moment.
+- **Playback.** Clips stream from `GET /api/clips/:id/file`, with Range requests supported.
+- **Deleting.** Deleting a clip removes the R2 object first.
 
-1. Twitch EventSub / Kick live events and YouTube live-status polling, with
-   reconciliation after missed events and provider-specific rate limits.
-2. A durable job queue and session identity. Deduplicate on provider, channel,
-   stream ID, and job kind. Check global and per-streamer control before every
-   capture, render, and publish step.
-3. Permitted media ingestion, bounded rolling storage, highlight selection,
-   transcription, FFmpeg rendering, vertical framing, and caption compositing.
-4. Object storage with expiring access URLs and a configurable retention limit.
-5. Social-provider OAuth adapters. Keep state and PKCE where supported, validate
-   callbacks, encrypt tokens, refresh safely, and revoke access on disconnect.
-6. Platform-specific publishing adapters and approval flows. Daily caps,
-   idempotency, backoff, reconciliation after uncertain responses, and a dead
-   letter queue are needed to prevent duplicate posts.
-7. Analytics collection using provider metrics with collection timestamps and
-   explicit unavailable states. Do not equate platform-specific view definitions.
+### Publishing (Instagram Reels)
 
-Implement and deploy these services before changing engine.connected or replacing
-empty library, publishing, or analytics data in the API. Merely adding credentials
-does not activate functionality that has not been implemented.
+- **Connection.** Instagram Login connects one professional account per user. The OAuth `state` is tied to the browser by a short-lived HttpOnly cookie.
+- **Tokens.** Tokens are encrypted with AES-GCM (`TOKEN_KEY`). Long-lived tokens are refreshed within 10 days of expiry. A revoked or expired token marks the account as needing reconnection.
+- **Cron.** A once-a-minute cron trigger queues approved, uploaded clips. It only takes clips approved *after* the account was connected; the existing backlog is never posted.
+- **One post per run.** Each run does one step per account: it starts one Reel container or checks one that is processing.
+- **Media links.** Instagram fetches each video from a signed link (`MEDIA_KEY`) that is valid for three hours.
+- **Limits.** Posting respects the user's daily limit and Instagram's own publishing quota. Pausing or stopping automation pauses publishing.
+- **No duplicates.**
+  - Each clip gets one post row per platform.
+  - If a container reports `PUBLISHED`, an earlier publish call worked even though its response was lost, so it is not published again.
+  - A clip rejected or deleted after it was queued is dropped.
+- **Failures.** A failed post is retried up to 3 times with growing backoff. A container that is still processing after 15 minutes is retried from scratch.
+- **Disconnecting.** Disconnecting drops posts that haven't been sent and keeps the published history.
 
-## Accounts and deployment
+### Tests
 
-Production uses Sites' private access boundary and authenticated user headers.
-The dashboard API additionally rejects requests without identity and scopes every
-query to the current user. Keep the Site private. Never trust user-supplied owner
-IDs or expose social access tokens to the browser.
+- `npm run test:unit` covers Access JWT verification, encryption and signed links.
+- `npm run test:api` covers dashboard API integration.
+- `npm run test:publishing` runs the publishing flow end to end against a fake Instagram.
+- `worker/`: `npm test` covers scheduling, validation, framing, captions and highlights. `npm run test:captions` covers caption chunking.
 
-The Sites manifest declares D1 as DB. Schema migrations are generated with
-Drizzle and applied by Sites during deployment. Use the Sites build and publish
-workflow. The portable local preview supports mock ChatGPT sign-in only on
-loopback; production does not include that simulation.
+## Not built yet
+
+- **Other destinations.** TikTok, YouTube, Facebook and X can be selected as destinations, but nothing posts to them. Their connection cards describe setup only and do not perform OAuth.
+- **Analytics.** The API returns `analytics: null`, and the Analytics view is an empty state. No numbers are simulated.
+- **Push-based live detection** (Twitch EventSub, Kick webhooks). Polling means a stream can be detected up to one check interval late, and "check failed" means the check failed, not that the channel is offline.
+- **Chat on Kick and YouTube.** Both need registered API apps. Kick's web chat uses an undocumented token flow, which is deliberately not used.
+- **R2 retention.** There is none: clips stay in R2 until they are deleted.
+- **More than one worker per user.** A user has one worker token at a time. `MAX_CAPTURES` (default 1) caps how many channels that worker records at once.
+
+## Known limits
+
+- **Worker uptime.** The worker records only while its machine is awake and online. On a laptop, a sleeping machine records nothing.
+- **Cron throughput.** Publishing does a bounded amount of work per account per minute. Even when nothing fails, a post takes at least two cron runs: one to create the container and one to publish it.
+- **Sign-in on Sites.** On Sites hosting, the worker's bearer token must reach the app. If the Site's private access boundary blocks unauthenticated requests first, the worker can't connect. On Cloudflare, `/api/worker/*` is exempt from Access by design, and the deploy script's smoke test checks this.
+- **Separate data.** A Cloudflare deployment starts with an empty database and does not share data with a Sites deployment.
 
 ## Platform constraints
 
-Public channel visibility is not a grant of rights to republish the content.
-Use permitted media sources and respect provider restrictions. YouTube Data API
-does not provide a general stream downloader. TikTok public API posting requires
-an audit and its posting UX/consent requirements can conflict with unattended
-cross-posting. Account and application eligibility must be verified separately
-for every provider.
+A channel being public doesn't grant the right to republish its content, so only capture and post channels you have permission for. The YouTube Data API is not a stream downloader. TikTok's public posting API needs an audit, and its consent requirements may conflict with unattended cross-posting. Check account and app eligibility separately for every provider.
 
-## End-to-end acceptance before activation
+## Before adding a destination
 
-- Verify live detection, offline recovery, and missed-event reconciliation.
-- Create a real clip from a permitted source and inspect captions and framing.
-- Publish to each authorized test account and reconcile its provider post ID.
-- Test pause and stop during capture, rendering, upload, and provider retries.
-- Verify caps and duplicate prevention under concurrent deliveries.
-- Verify token expiry, revoked consent, provider errors, storage retention,
-  account isolation, and analytics freshness.
+- Add an OAuth adapter:
+  - Use state, and PKCE where the provider supports it.
+  - Encrypt and refresh tokens.
+  - Revoke access on disconnect.
+- Add a publishing adapter that is idempotent per clip and platform. It should reconcile uncertain responses before retrying.
+- Test end to end against each authorised test account:
+  - Confirm daily caps, quota handling and duplicate prevention under concurrent cron runs.
+  - Confirm that pausing or stopping during upload and retries pauses posting.
+  - Confirm expired and revoked tokens.
