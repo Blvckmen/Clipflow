@@ -1,52 +1,80 @@
 # Clipment
 
-Clipment turns live streams into short vertical clips and posts them for you.
+Clipment turns live streams into short vertical clips and posts them.
 
-You add the Twitch, YouTube or Kick channels you want to follow. A worker on your own machine watches them, records whoever is live and cuts a clip when something happens. It then frames the clip to 9:16, adds captions and uploads it to the dashboard. There you approve or reject each clip, and approved clips are published to Instagram as Reels.
+You add the Twitch, Kick, YouTube or TikTok channels you want clipped. A worker on your own PC records them and finds the moments worth keeping, using chat spikes, `!clip`, viewers' own Twitch clips, loudness and a local AI that rates each stretch of the stream. It frames each clip to 9:16 with subtitles and an opening title and uploads it to the dashboard.
 
-It has two parts:
+In the dashboard you review clips, which you can also do with a swipe on a phone. You edit them in a four-step editor and post them to TikTok, Instagram, YouTube, Facebook, X and Threads, with the posting spread across the day.
+
+> The project started as Clipflow, and the code still uses that name. You'll see it in the `CLIPFLOW_*` environment variables, the default `clipflow` Worker, D1 database and R2 bucket, the "Clipflow worker" Windows task, `Setup Clipflow.cmd` and `lib/clipflow.ts`. These names are kept as they are, because renaming them would break existing deployments and worker installs.
+
+## Two parts
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| **Dashboard** (this folder) | Cloudflare Workers | Channels, settings, the clip review queue, connected accounts, publishing |
-| **Clip worker** (`worker/`) | Your own machine, in Docker or as a Windows task | Live checks, recording, highlight detection, transcription, rendering |
+| **Dashboard** (this folder) | Cloudflare Workers, with D1 and R2 | Sign-in, channels, recordings, the clip library and editor, review, publishing, analytics, settings, billing |
+| **Worker** (`worker/`) | The creator's own PC: Windows, or any machine with Docker | Live checks, recording, moment finding, transcription, rendering, uploads |
 
-> The project started as Clipflow, and the code still uses that name. You'll see it in the `CLIPFLOW_*` environment variables, the default `clipflow` Worker name, the "Clipflow worker" Windows task and the `lib/clipflow.ts` module. These names are kept as they are so existing setups keep working.
+A Cloudflare Worker can't run FFmpeg or hold a stream open for hours. So the heavy media work runs on hardware the creator already owns, and the worker talks to the dashboard over a small API that uses a bearer token. This keeps hosting cheap and keeps whole recordings on the creator's PC.
 
-The split exists because a Cloudflare Worker can't run FFmpeg or hold a stream open for hours. The worker does that heavy media work on hardware you control and talks to the dashboard over a small authenticated API.
+On Windows, the worker installs with one double-click: `Setup Clipflow.cmd` plus a pairing code from the dashboard. A worker installed from the dashboard's download then updates itself after each deploy. On Windows, it rolls back if the new version keeps crashing.
 
-## How a clip is made
+## What it does
 
-1. **Live check.** Each enabled channel is checked every `LIVE_CHECK_SECONDS` with `streamlink --json`, which downloads no media. The result is reported to the dashboard as live, recording, offline or check failed.
-2. **Rolling buffer.** Each live channel is recorded into a buffer of the last 240 seconds, kept on disk as 6-second segments. Clips are cut from this buffer, so the moment that triggered a clip is never missed.
-3. **Highlight detection.** A clip is triggered in one of two ways:
-   - **Twitch chat spike.** Chat is read anonymously. A spike is at least 6 messages in 10 seconds *and* 2.5× the channel's typical rate, measured as the median over the last 5 minutes.
-   - **Loudest moment.** This works on every platform. If nothing has been clipped for a while, the loudest recent stretch is taken instead. Kick and YouTube rely on this alone, because reading their chat needs registered API apps.
-4. **Placement and edges.** The worker places the clip using loudness plus chat activity 4 seconds later, since viewers react after the moment. It then moves the start and end to the nearest sentence boundary in the transcript.
-5. **Render.** The transcript comes from faster-whisper and is reused for the captions. FFmpeg renders the clip at 720×1280, using blurred-background, centre-crop or letterbox framing.
-6. **Upload.** The worker reports the clip, then uploads the file. The dashboard accepts the upload only if its SHA-256 and size match what was reported, and stores it in R2.
-7. **Review.** In review mode new clips wait in the Clip library. In automatic mode they are approved as they arrive. Each clip records its trigger: chat spike or loudest moment.
-8. **Publish.** A once-a-minute cron trigger posts approved clips as Instagram Reels. It respects your daily limit and Instagram's own 24-hour limit.
+### Finding moments (worker)
 
-Worker settings and their defaults are documented in [`worker/README.md`](worker/README.md).
+- **Live recording.** Each enabled channel is checked with `streamlink`, and live channels are recorded into a rolling buffer of 6-second segments. Clips are cut from the buffer, so the moment that set a clip off is never missed.
+- **Triggers.**
+  - Twitch chat spikes: at least 6 messages in 10 seconds and 2.5× the channel's own median.
+  - `!clip` in chat.
+  - Big TikTok gifts and battle endings, through an optional unofficial relay.
+  - Optional timed clips.
+- **Coverage of the rest of the stream.** Between triggers, the stream is checked in back-to-back windows of about 3 minutes. A local model (Ollama) rates each window, and a window with no moment rated 6/10 or higher is dropped. Kick and YouTube rely on this alone.
+- **Viewers' Twitch clips.** The most-viewed clips viewers made are imported and remade in the channel's look.
+- **Whole-stream recording.** Each stream is kept on the PC. A 360p preview goes to the dashboard, where you pick moments yourself or start from up to 12 suggestions. Suggestions come from loudness, chat and on-screen game banners such as "VICTORY ROYALE", read with OCR. Past broadcasts and YouTube links can be imported, and video files up to 2 GB uploaded.
+- **Each clip.**
+  - **Placement and edges:** it's placed using loudness plus chat a few seconds later, and its edges are snapped to sentence boundaries in the faster-whisper transcript.
+  - **Look:** it's rendered at 720×1280 in the channel's saved look, with an opening hook title. It can also have background music turned down with Demucs, and colour emoji.
+  - **Hook and caption:** these come from the transcript, or from the local AI writer when Ollama is running.
+
+### Working with clips (dashboard)
+
+- **Library and review.** Each clip gets a 0–100 virality score so the best are reviewed first. You can review in the library or in a full-screen phone feed. Rejecting a clip records why.
+- **Editor.** It has four steps: Cut & frame, Text, Extras, and Review & post. Other features:
+  - templates, layouts and split-screen backgrounds
+  - a colour-coded timeline and saved versions
+  - transcript corrections
+  - a reaction take (camera or voice) laid over the clip
+
+  Saving an edit makes the worker render the clip again.
+- **AutoCut and highlight videos.**
+  - **AutoCut:** tick some clips to get one 15–45 second vertical montage of their best seconds.
+  - **Highlight video:** a 16:9 video of the best approved clips, made for YouTube on request or every Monday.
+- **Publishing.**
+  - **Accounts:** they're connected through [Zernio](https://zernio.com), which has approved apps for each platform. Each channel can post to its own set of accounts.
+  - **Captions and rules:** captions are made locally from the transcript. A channel's posting rules add credit lines and campaign requirements such as hashtags, mentions and accepted lengths.
+  - **Pacing:** a once-a-minute cron posts within each account's daily limit, keeps a minimum gap between posts and respects TikTok's 15 posts a day. TikTok can use drafts, and a clip past the limit can be posted by hand.
+- **Analytics.** Views, likes, comments, shares and saves are fetched from Zernio every hour. The app learns which kinds of moment do best for each channel.
+- **This PC.** The dashboard shows the worker's health and settings. A setup test records 30 seconds and makes one clip, so you know the PC works before a real stream. Optional Discord alerts say when clips are waiting or the PC goes offline.
 
 ## Stack
 
 - **Dashboard:**
   - Next.js (App Router) on [vinext](https://github.com/cloudflare/vinext), React 19, TypeScript
   - Tailwind CSS 4, shadcn/ui, Radix UI, React Hook Form, Zod, Recharts
-- **Data:** Cloudflare D1 (SQLite) with Drizzle ORM migrations. Clip files are kept in Cloudflare R2.
-- **Sign-in:** Cloudflare Access, with every Access JWT verified against the team's signing keys and the application's audience tag.
-- **Worker:** Node.js 24, FFmpeg, streamlink, faster-whisper (Python), and a local SQLite queue. It runs in Docker or as an always-on Windows scheduled task.
-- **Publishing:** Instagram API with Instagram Login.
+- **Data:** Cloudflare D1 (SQLite) with Drizzle ORM migrations, and R2 for clips, editable sources, previews, thumbnails and uploads. A once-a-minute cron trigger runs publishing, analytics and clean-up.
+- **Sign-in:** Cloudflare Access, or Clipment's own sign-in with Twitch or Google (see DEPLOY.md).
+- **Billing:** Stripe, over its REST API.
+- **Publishing:** Zernio API.
+- **Worker:** Node.js 24, FFmpeg, streamlink, yt-dlp, faster-whisper, Ollama, OpenCV, RapidOCR and Demucs, with a local SQLite queue. It runs as an always-on Windows task or in Docker.
 
-## Security choices
+## Security and privacy
 
-- **Worker tokens.** Only the token's SHA-256 is stored, and the token is shown once. Creating a new token revokes the old one. The worker uses this bearer token, not Access, so `/api/worker/*` is exempt from the Access policy.
-- **Identity.** In `access` mode, identity comes only from a verified `Cf-Access-Jwt-Assertion`. Any identity headers a client sends are ignored. Every query is scoped to the signed-in user.
-- **Instagram tokens** are encrypted with AES-GCM (`TOKEN_KEY`) and never reach the browser. Long-lived tokens are refreshed before they expire, and an account whose token is revoked is marked for reconnection.
-- **Media links.** Instagram downloads each video from a signed link (`MEDIA_KEY`) that expires after three hours. The R2 bucket is never public.
-- **No duplicate posts.** There is one post row per clip per platform, and a container Instagram has already published is never published again.
+- **Worker tokens.** A worker gets its token by trading a one-time pairing code (10 minutes, one use), and only the token's SHA-256 is stored. `/api/worker/*` accepts only that token. The Twitch lookups it can make through the site's app are limited to an allow-list.
+- **Sessions.** In Access mode, only a verified `Cf-Access-Jwt-Assertion` is trusted. Clipment's own sessions are random tokens in an HttpOnly cookie, and only their SHA-256 is stored.
+- **Isolation.** Every query is scoped to the signed-in workspace. `tests/isolation.test.mjs` checks that a second workspace can't list, read or change the first one's data.
+- **Secrets.** Zernio keys and Discord webhooks are encrypted with AES-GCM (`TOKEN_KEY`). Platforms fetch videos through signed links that expire (`MEDIA_KEY`), and R2 is never public.
+- **Your data.** A workspace can download its data or delete itself from Settings. Privacy and terms pages are included.
 
 ## Run it locally
 
@@ -57,38 +85,47 @@ npm run install:ci   # one locked install
 npm run dev          # dashboard with hot reload, from port 5173
 ```
 
-Local development signs you in with a mock user on loopback only; production never includes it. For D1-backed local previews, run `npm run build` and then `npm start`. After a schema change, run `npm run db:generate`.
+Local development signs you in with a mock user on loopback only; production never includes it. Two more commands:
 
-To point a worker at your local dashboard, see [`worker/README.md`](worker/README.md).
+- `npm run build`, then `npm start`, runs the built Worker locally with D1 and R2.
+- `npm run db:generate` creates a migration after a schema change.
+
+To run a worker against your local dashboard, see [`worker/README.md`](worker/README.md).
 
 ## Deploy
 
 [`DEPLOY.md`](DEPLOY.md) covers deploying to your own Cloudflare account. It includes:
 
-- the one-time setup
-- the API token scopes
-- the optional Instagram app
+- the one-time setup and API token scopes
+- Zernio, the Twitch and Google apps, and Stripe
+- opening sign-ups
 
 In short:
 
 ```sh
-npm run deploy:check   # read-only check of the token and prerequisites
-npm run deploy         # build, create what's missing, migrate, deploy, smoke-test
+npm run deploy:check   # read-only check of the token and every prerequisite
+npm run deploy         # build, create what's missing, migrate, deploy, upload secrets and the worker download, smoke-test
 ```
 
 ## Tests
 
 ```sh
-npm run test:unit         # Access JWT verification, token encryption, signed links
+npm run test:unit         # auth, encryption, posting rules, billing, insights, virality, schedules, PC health and more
 npm run test:api          # dashboard API integration tests
-npm run test:publishing   # end to end against a fake Instagram (run npm run build first)
-cd worker && npm test     # scheduling, validation, framing, captions, highlight detection
+npm run test:publishing   # publishing end to end (run npm run build first)
+npm run test:zernio       # against a fake Zernio (run npm run build first)
+cd worker && npm test     # triggers, recording, edit model and ffmpeg graph, hooks, AutoCut, imports, updates and more
 ```
 
 ## Status
 
-See [`IMPLEMENTATION.md`](IMPLEMENTATION.md) for what works today, what doesn't yet, and the known limits.
+See [`IMPLEMENTATION.md`](IMPLEMENTATION.md) for:
+
+- what works
+- what's built but hidden
+- what's switched off by default
+- the known limits
 
 ## Use responsibly
 
-A channel being public doesn't give you the right to republish its content. Only capture and post channels you have permission to record and repost, and follow each platform's terms.
+A channel being public doesn't give you the right to republish its content. Only record and post channels you have permission to clip, and follow each platform's terms.
