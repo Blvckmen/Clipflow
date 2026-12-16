@@ -1,6 +1,6 @@
-# Deploying Clipflow to your Cloudflare account
+# Deploying Clipment to your Cloudflare account
 
-`npm run deploy` builds Clipflow and deploys it to your own Cloudflare account as a
+`npm run deploy` builds Clipment and deploys it to your own Cloudflare account as a
 Worker, with sign-in handled by Cloudflare Access. It is safe to re-run: it reuses the
 database, storage bucket and Access applications it created before, and applies only
 new database migrations.
@@ -46,7 +46,7 @@ worker at the site (see `worker/README.md`).
 
 ## Instagram publishing (optional)
 
-Clipflow posts approved clips as Reels to **your own** Instagram professional account. Meta's docs say an
+Clipment posts approved clips as Reels to **your own** Instagram professional account. Meta's docs say an
 app that only serves accounts you own or manage needs Standard Access, so no App Review is required.
 
 1. Make the Instagram account **Professional** (Business or Creator) in the Instagram app's settings.

@@ -1,4 +1,4 @@
-# Clipflow implementation status
+# Clipment implementation status
 
 This file records what works today, what does not, and the limits to know about. For an overview and setup, see [`README.md`](README.md), [`DEPLOY.md`](DEPLOY.md) and [`worker/README.md`](worker/README.md).
 

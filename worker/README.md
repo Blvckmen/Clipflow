@@ -1,6 +1,6 @@
-# Clipflow worker
+# Clipment worker
 
-A long-running process that captures clips for one Clipflow user. It polls the
+A long-running process that captures clips for one Clipment user. It polls the
 dashboard for that user's streamers and settings, records live channels into a
 rolling buffer, clips highlights from it, and reports and uploads each clip.
 

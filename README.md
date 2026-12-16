@@ -1,6 +1,6 @@
-# Clipflow
+# Clipment
 
-Clipflow turns live streams into short vertical clips and posts them for you.
+Clipment turns live streams into short vertical clips and posts them for you.
 
 You add the Twitch, YouTube or Kick channels you want to follow. A worker on your own machine watches them, records whoever is live and cuts a clip when something happens. It then frames the clip to 9:16, adds captions and uploads it to the dashboard. There you approve or reject each clip, and approved clips are published to Instagram as Reels.
 
@@ -10,6 +10,8 @@ It has two parts:
 | --- | --- | --- |
 | **Dashboard** (this folder) | Cloudflare Workers | Channels, settings, the clip review queue, connected accounts, publishing |
 | **Clip worker** (`worker/`) | Your own machine, in Docker or as a Windows task | Live checks, recording, highlight detection, transcription, rendering |
+
+> The project started as Clipflow, and the code still uses that name. You'll see it in the `CLIPFLOW_*` environment variables, the default `clipflow` Worker name, the "Clipflow worker" Windows task and the `lib/clipflow.ts` module. These names are kept as they are so existing setups keep working.
 
 The split exists because a Cloudflare Worker can't run FFmpeg or hold a stream open for hours. The worker does that heavy media work on hardware you control and talks to the dashboard over a small authenticated API.
 
