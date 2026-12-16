@@ -53,7 +53,7 @@ This file records what works, what is built but hidden or switched off, and the 
   - a zoomable timeline and saved versions
   - transcript corrections and downloads
   - background music turned down (Demucs), and colour emoji
-- **Review.** Review mode holds new clips as pending. The phone review feed works by swiping. Rejecting a clip asks for a reason, and reasons are totalled over the last 30 days.
+- **Review.** Review mode holds new clips as pending. The phone review feed works by swiping.
 - **AutoCut.** This makes a 15–45 second montage from ticked clips. The site plans it from the data already stored, and the worker cuts it.
 - **Highlight videos.** These are 16:9 compilations for YouTube, made on request or every Monday.
 

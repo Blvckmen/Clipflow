@@ -39,7 +39,7 @@ On Windows, the worker installs with one double-click: `Setup Clipflow.cmd` plus
 
 ### Working with clips (dashboard)
 
-- **Library and review.** Each clip gets a 0–100 virality score so the best are reviewed first. You can review in the library or in a full-screen phone feed. Rejecting a clip records why.
+- **Library and review.** Each clip gets a 0–100 virality score so the best are reviewed first. You can review in the library or in a full-screen phone feed.
 - **Editor.** It has four steps: Cut & frame, Text, Extras, and Review & post. Other features:
   - templates, layouts and split-screen backgrounds
   - a colour-coded timeline and saved versions
