@@ -286,7 +286,6 @@ export default function Dashboard(){
  const ranks=streamers.some(s=>s.priority!=null)?new Map(priorityOrder(streamers).map((s,i)=>[s.id,i+1])):null;
  // Connect worker → Pair this PC: the latest one-time code (lib/pairing.mjs) and when it stops working.
  const [pairing,setPairing]=useState<{code:string;expires:string}|null>(null);
- // The clip just rejected, while the "Why?" bar asks about it (app/reject-reason.tsx).
  // Failed clips already asked to be made again (Being made → Try again), so their button says so.
  const [retried,setRetried]=useState<string[]>([]);
  const channelQuery=channelSearch.trim().toLowerCase();
