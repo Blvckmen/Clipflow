@@ -1,0 +1,87 @@
+# Checks every push to main and every pull request into it. Nothing here deploys or uses secrets:
+# the end-to-end tests run the built Worker locally (Miniflare, local D1 and R2) against a fake Zernio.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm run install:ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Build
+        run: npm run build
+
+      # The e2e tests expect a local database with every migration applied, in order.
+      - name: Apply migrations to a local D1
+        run: |
+          for f in drizzle/*.sql; do
+            node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB \
+              --local --config dist/server/wrangler.json --persist-to .wrangler/state --file "$f" > /dev/null
+          done
+
+      - name: Publishing end to end
+        run: npm run test:publishing
+
+      - name: Zernio end to end
+        run: npm run test:zernio
+
+  worker:
+    name: Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # With ffmpeg the render tests run for real instead of skipping. RapidOCR, Demucs and Whisper aren't
+      # installed, so the tests that need them skip themselves.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Tests
+        run: npm test
+        env:
+          PYTHON: python
+
+      - name: Caption tests (Python)
+        run: python test/test_captions.py
