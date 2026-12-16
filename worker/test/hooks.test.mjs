@@ -7,13 +7,13 @@ const edit = () => defaultEdit(defaultStyle(), {trimStart:2,trimEnd:17});
 test('uses only speech within the selected clip, not the source padding', () => {
   const transcript = [...words('Secret outside source text!',0),...words('How did that ball go in?',3),...words('Outside ending footage!',20)];
   const hook=generateHook(transcript,{start:2,end:17});
-  assert.equal(hook,'How did that ball go in?');
+  assert.equal(hook,'“How did that ball go in?”','quoted, since it is what was said');
 });
 test('generates the hook before rendering and retains editable styling', () => {
   const original=edit();original.hook.bg='#123456';
   const result=applyAutomaticHook(original,words('How did that ball go in?'));
   assert.equal(original.hook.text,'');
-  assert.equal(result.hook.text,'How did that ball go in?');
+  assert.equal(result.hook.text,'“How did that ball go in?”');
   assert.equal(result.hook.bg,'#123456');
   assert.equal(result.hook.seconds,5,'the look sets the hook length (5 seconds by default)');
   assert.deepEqual(normalizeEdit(result,{duration:20}).hook,result.hook);
@@ -31,12 +31,12 @@ test('preserves a manual title and uses corrected words', () => {
   const original=edit();original.hook.text='My own hook';
   assert.equal(applyAutomaticHook(original,words('Different spoken words')),original);
   original.hook.text='';original.words=words('These words were corrected');
-  assert.equal(applyAutomaticHook(original,words('The wrong original transcript')).hook.text,'These words were corrected');
+  assert.equal(applyAutomaticHook(original,words('The wrong original transcript')).hook.text,'“These words were corrected”');
 });
 test('keeps long titles readable, removes subtitle commands, and honors profanity masking', () => {
   const long=words('This is a very long sentence about a surprising moment during the match that needs a short title without cutting a word in half');
   const hook=generateHook(long,{start:0,end:30});
-  assert.ok(hook.length<=72);assert.ok(hook.endsWith('\u2026'));
+  assert.ok(hook.length<=72);assert.ok(hook.endsWith('\u2026\u201d'),'shortened inside its closing quote');
   assert.doesNotMatch(generateHook(words('Look {\\an8}at this <b>moment</b>!'),{start:0,end:20}),/[{}\\<>]/);
   const original=edit();original.captions.mask=true;
   assert.doesNotMatch(applyAutomaticHook(original,words('What the fuck happened?')).hook.text,/fuck/i);

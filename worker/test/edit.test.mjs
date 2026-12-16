@@ -50,10 +50,10 @@ test("layout fits, covers, zooms and pans on the 720x1280 frame", () => {
 
 test("cues group words by line length, pauses and sentence ends, relative to the trim", () => {
   const list = cues(words, edit({ captions: { ...edit().captions, words: 3, uppercase: false } }));
-  assert.deepEqual(list.map(c => c.words.map(w => w.t).join(" ")), ["This is insane.", "What the fuck", "later"]);
+  assert.deepEqual(list.map(c => c.words.map(w => w.t).join(" ")), ["This is insane.", "What the fuck.", "Later"], "a long pause ends a sentence and the next one starts with a capital");
   assert.equal(list[0].start, 0, "the trim starts at 1s");
   assert.ok(list[0].end <= list[1].start, "cues never overlap");
-  assert.deepEqual(cues(words, edit({ captions: { ...edit().captions, mask: true } }))[1].words.map(w => w.t), ["WHAT", "THE", "F***"]);
+  assert.deepEqual(cues(words, edit({ captions: { ...edit().captions, mask: true } }))[1].words.map(w => w.t), ["WHAT", "THE", "F***."]);
   assert.deepEqual(cues(words, edit({ trim: { start: 2.05, end: 30 } })).map(c => c.words[0].t), ["WHAT", "LATER"], "words before the trim are dropped");
   assert.equal(cues([[1, 2, ""]], edit()).length, 0, "hidden words are skipped");
 });

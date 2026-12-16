@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GENERIC_HOOKS, generateHook, suggestHooks } from "../hooks.mjs";
+import { generateHook, suggestHooks } from "../hooks.mjs";
 
 const said = [[0, .3, "Chat"], [.3, .6, "I"], [.6, .9, "just"], [.9, 1.2, "won"], [1.2, 1.5, "a"], [1.5, 1.8, "million!"],
   [3, 3.3, "Why"], [3.3, 3.6, "is"], [3.6, 3.9, "nobody"], [3.9, 4.2, "talking?"], [6, 6.3, "Bro"], [6.3, 6.6, "this"], [6.6, 6.9, "game"], [6.9, 7.2, "is"], [7.2, 7.5, "broken."]];
@@ -14,15 +14,15 @@ test("three titles to pick from: what was said first, the best one first", () =>
   assert.equal(new Set(list.map(s => s.text)).size, 3, "all different");
 });
 
-test("not enough said: generic openers fill in, with the streamer's name only when known", () => {
+test("only what was said: no stock openers, and the streamer is credited when known", () => {
   const one = suggestHooks(said.slice(0, 6), trim, { name: "Kai" });
+  assert.equal(one.length, 1, "one line said, one title");
   assert.equal(one[0].source, "said");
-  assert.deepEqual(one.slice(1).map(s => s.source), ["generic", "generic"]);
-  const none = suggestHooks([], trim, { count: 4 });
-  assert.ok(none.every(s => s.source === "generic") && none.length === 3, "the {name} opener is skipped without a name");
-  assert.ok(!none.some(s => s.text.includes("{name}")));
-  assert.ok(suggestHooks([], trim, { count: 4, name: "Kai" }).some(s => s.text === "Kai was NOT ready for this"));
-  assert.equal(GENERIC_HOOKS.length, 4);
+  assert.match(one[0].text, /^@Kai said: “.+”$/);
+  assert.deepEqual(suggestHooks([], trim, { count: 4, name: "Kai" }), [], "nothing said, nothing suggested");
+  assert.ok(suggestHooks(said, trim).every(s => /^“.+”$/.test(s.text)), "without a name, just the quote");
+  const credited = suggestHooks(said, trim, { name: "@Kai" }).map(s => s.text);
+  assert.ok(credited.every(t => t.includes("@Kai") && !t.includes("@@")), "credit varies, one @");
   assert.deepEqual(suggestHooks(said, trim, { count: 1 }).length, 1);
 });
 
