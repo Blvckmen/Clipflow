@@ -49,3 +49,4 @@ next-env.d.ts
 *.tsbuildinfo
 /worker/data/
 __pycache__/
+.dev.vars*

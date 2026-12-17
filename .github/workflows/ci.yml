@@ -60,15 +60,20 @@ jobs:
       - name: Zernio end to end
         run: npm run test:zernio
 
-      # Two signed-in workspaces against the dev server (mock sign-in), on the same local D1 as above.
-      - name: Workspace isolation
+      # The API tests and two signed-in workspaces, against the dev server (mock sign-in) on the same local D1 as
+      # above. The dev server reads its keys from .dev.vars; a random TOKEN_KEY lets it store a Discord webhook.
+      - name: API and workspace isolation
         run: |
+          printf 'TOKEN_KEY=%s\n' "$(openssl rand -base64 32)" > .dev.vars
           npm run dev -- --port 5199 > dev-server.log 2>&1 &
           for i in $(seq 1 90); do
             curl -s -o /dev/null http://127.0.0.1:5199/api/dashboard && break
             sleep 2
           done
-          npm run test:isolation || { echo "--- dev server log ---"; tail -80 dev-server.log; exit 1; }
+          failed=0
+          npm run test:api || failed=1
+          npm run test:isolation || failed=1
+          if [ "$failed" = 1 ]; then echo "--- dev server log ---"; tail -80 dev-server.log; exit 1; fi
 
   worker:
     name: Worker

@@ -1,6 +1,7 @@
 // API integration tests. They run against a local dev server with mock sign-in:
 //   npm run dev -- --port 5199      (in another terminal)
 //   npm run test:api                (BASE_URL defaults to http://127.0.0.1:5199)
+//   (Discord alerts need a TOKEN_KEY: put one in .dev.vars, e.g. TOKEN_KEY=<openssl rand -base64 32>, as CI does.)
 // Tests create their own streamer and clips and delete them afterwards, but they do
 // rotate the mock user's worker token and leave global control paused.
 import { after, before, describe, test } from "node:test";
