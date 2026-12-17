@@ -14,6 +14,10 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Worker runtime data: recordings (.ts is MPEG-TS video here), clips and models.
     "worker/data/**",
+    // Generated and git-ignored: the build, local Wrangler state and the Sites runtime profile.
+    "dist/**",
+    ".wrangler/**",
+    ".sites-runtime/**",
   ]),
   {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],

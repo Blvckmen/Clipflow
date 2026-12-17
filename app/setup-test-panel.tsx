@@ -19,6 +19,7 @@ export function SetupTestPanel({ channels, paired }: { channels: string[]; paire
     try { const r = await readJson<{ test: Test | null; error?: string }>(await apiFetch("/api/setup-test", { cache: "no-store" })); setTest(r.test); }
     catch (e) { setError((e as Error).message); }
   }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetches on mount; its state changes land after the request, not synchronously in the effect
   useEffect(() => { void load(); }, [load]);
   const open = test?.state === "queued" || test?.state === "running";
   useEffect(() => { if (!open) return; const t = setInterval(() => void load(), 3000); return () => clearInterval(t); }, [open, load]);

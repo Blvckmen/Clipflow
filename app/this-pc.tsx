@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { useNow } from "./use-now";
 import { AlertTriangle, Check, Cpu, Info, Loader2, MonitorSmartphone, Play, RotateCw, Settings2, Square, XCircle } from "lucide-react";
 import { pcProblems } from "../lib/pc-health.mjs";
 import type { WorkerSettings } from "../lib/clipflow";
@@ -43,20 +44,22 @@ export function ThisPcSettings({ value, onChange, engine, dirty, channelName, on
 }) {
   const set = <K extends keyof WorkerSettings>(k: K, v: WorkerSettings[K] | undefined) => { const next = { ...value }; if (v === undefined) delete next[k]; else next[k] = v; onChange(next); };
   const device = engine?.device ?? null, uses = device?.uses, state = applyState(engine);
+  // Refreshed often: "restart asked" lasts 3 minutes.
+  const now = useNow(10_000);
   // While a saved change waits for the PC, look more often than the dashboard's usual 45 seconds.
   const refresh = useRef(onRefresh);
-  refresh.current = onRefresh;
+  useEffect(() => { refresh.current = onRefresh; });
   useEffect(() => { if (dirty || state !== "waiting") return; const t = setInterval(() => refresh.current(), 10_000); return () => clearInterval(t); }, [dirty, state]);
   const recommended = device ? recommendedChannels(device.cores, device.memoryGb) : null;
   const auto = (text: string | null) => "Automatic" + (text ? " (this PC: " + text + ")" : "");
   const onOff = (k: "autoHooks" | "aiWriter", current?: boolean) => <select value={value[k] === undefined ? "" : value[k] ? "on" : "off"} onChange={e => set(k, e.target.value === "" ? undefined : e.target.value === "on")}><option value="">{current === undefined ? "Automatic (on unless changed)" : auto(current ? "on" : "off")}</option><option value="on">On</option><option value="off">Off</option></select>;
-  const recentProblem = engine?.lastError && engine.lastErrorAt && Date.now() - Date.parse(engine.lastErrorAt) < 24 * 3600_000;
+  const recentProblem = engine?.lastError && engine.lastErrorAt && now - Date.parse(engine.lastErrorAt) < 24 * 3600_000;
   const names = (device?.recording ?? []).map(id => channelName(id) ?? "a removed channel");
   // Health checks (lib/pc-health.mjs): what's wrong on the PC and how to fix it, worst first.
   const problems = pcProblems(device, { connected: !!engine?.connected });
   const checked = !!device?.health && !!engine?.connected;
   // A restart was asked for but the PC hasn't said it's waiting yet (it hears within a minute).
-  const restartAsked = !!engine?.restartAt && !device?.restartPending && Date.now() - Date.parse(engine.restartAt) < 3 * 60_000;
+  const restartAsked = !!engine?.restartAt && !device?.restartPending && now - Date.parse(engine.restartAt) < 3 * 60_000;
   const stopped = engine?.power === "stopped";
 
   return <section className="panel settings-group this-pc">

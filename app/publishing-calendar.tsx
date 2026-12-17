@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, ExternalLink, Flame, Loader2, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import { viralityLabel } from "../lib/virality.mjs";
 import { MIN_MEASURED } from "../lib/posting-plan.mjs";
 import { readJson } from "../lib/read-json.mjs";
+import { useNow } from "./use-now";
 import type { AccountOptions } from "../lib/account-options";
 
 // Publishing → Queue → Week: a week of posts per day. What went out, and when everything still queued will go out, as
@@ -27,6 +28,10 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour
 const toLocalInput = (ms: number) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000); return d.toISOString().slice(0, 16); };
 const fromLocalInput = (v: string) => new Date(v).getTime();
 
+// A mouse or trackpad (drag and drop is offered only then). False on the server.
+const FINE = "(pointer: fine)";
+const onPointerChange = (changed: () => void) => { const q = matchMedia(FINE); q.addEventListener("change", changed); return () => q.removeEventListener("change", changed); };
+
 export function PublishingCalendar({ accounts, brand, platformName, busy, mutate, onDataChanged }: {
   accounts: { id: string; platform: string; username: string; options: AccountOptions }[];
   brand: (name: string) => ReactNode; platformName: (p: string) => string; busy: boolean; mutate: Mutate; onDataChanged?: () => void;
@@ -35,8 +40,8 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
   const [cal, setCal] = useState<Calendar | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<string | null>(null), [when, setWhen] = useState(""), [filter, setFilter] = useState("all");
   const [dragging, setDragging] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
-  const [finePointer, setFinePointer] = useState(false);
-  useEffect(() => { setFinePointer(matchMedia("(pointer: fine)").matches); }, []);
+  const now = useNow();
+  const finePointer = useSyncExternalStore(onPointerChange, () => matchMedia(FINE).matches, () => false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,6 +54,7 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
     } catch (e) { setError(e instanceof Error && e.message ? e.message : "The calendar is unavailable right now."); }
     finally { setLoading(false); }
   }, [week]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetches the week on mount and when it changes; showing the spinner straight away is intended
   useEffect(() => { void load(); }, [load]);
   // The forecast moves as posts go out: refresh every minute while the page is open and visible.
   useEffect(() => { const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000); return () => clearInterval(t); }, [load]);
@@ -72,7 +78,7 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
     return m;
   }, [shown]);
   const unplaced = shown.filter(i => i.kind === "held" || i.kind === "later");
-  const today = dayKey(Date.now()), thisWeek = week === weekStart(Date.now());
+  const today = dayKey(now), thisWeek = week === weekStart(now);
   const counts = { posted: shown.filter(i => i.kind === "posted").length, planned: shown.filter(i => (i.kind === "planned" || i.kind === "scheduled" || i.kind === "posting") && i.at && Date.parse(i.at) >= week && Date.parse(i.at) < week + 7 * DAY + 3600_000).length };
   const movable = (i: Item) => i.kind === "planned" || i.kind === "scheduled" || i.kind === "held" || i.kind === "later";
   const label = new Date(week).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " – " + new Date(days[6]).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -83,6 +89,8 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
     // Same time of day on the new day (or 6pm for one without a time), never in the past.
     const from = item.at ? new Date(item.at) : null, target = new Date(day);
     target.setHours(from ? from.getHours() : 18, from ? from.getMinutes() : 0, 0, 0);
+    // The moment of the drop, not the render's clock: a time a minute stale could land in the past.
+    // eslint-disable-next-line react-hooks/purity -- runs in the drop handler, not during render
     void schedule(item.id, Math.max(target.getTime(), Date.now()));
   };
 
@@ -98,7 +106,7 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
       </button>
       {i.kind === "posted" && i.permalink && <a className="cal-link" href={i.permalink} target="_blank" rel="noreferrer" aria-label="Open the post"><ExternalLink size={12} /></a>}
       {isOpen && <form className="cal-edit" onSubmit={e => { e.preventDefault(); if (when) void schedule(i.id, Math.max(fromLocalInput(when), Date.now())); }}>
-        <label>Post at<input type="datetime-local" value={when} min={toLocalInput(Date.now())} onChange={e => setWhen(e.target.value)} required /></label>
+        <label>Post at<input type="datetime-local" value={when} min={toLocalInput(now)} onChange={e => setWhen(e.target.value)} required /></label>
         <div className="cal-edit-actions">
           <button className="primary" type="submit" disabled={busy}><CalendarClock size={14} />Schedule</button>
           <button className="secondary" type="button" disabled={busy} onClick={() => void schedule(i.id, Date.now())}><Send size={14} />Post now</button>
@@ -139,7 +147,7 @@ export function PublishingCalendar({ accounts, brand, platformName, busy, mutate
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="cal-grid">{days.map(d => {
-        const k = dayKey(d), list = onDay.get(k) ?? [], past = d + DAY <= Date.now();
+        const k = dayKey(d), list = onDay.get(k) ?? [], past = d + DAY <= now;
         return <div key={k} className={"cal-day" + (k === today ? " today" : "") + (past ? " past" : "") + (over === k ? " drop" : "")}
           onDragOver={e => { if (dragging && !past) { e.preventDefault(); setOver(k); } }} onDragLeave={() => setOver(o => o === k ? null : o)} onDrop={e => { e.preventDefault(); drop(d); }}>
           <div className="cal-day-head"><span>{new Date(d).toLocaleDateString(undefined, { weekday: "short" })}</span><b>{new Date(d).getDate()}</b>{list.length > 0 && <small>{list.length}</small>}</div>

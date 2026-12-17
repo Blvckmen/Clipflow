@@ -47,7 +47,7 @@ function ImportVideo({ streamers, busy, duration, mutate, onImported }: { stream
   // A Kick link names its channel: pick that streamer when there is one.
   const guess = link?.platform === "kick" ? streamers.find(s => s.name.toLowerCase() === new URL(link.url).pathname.split("/")[1]) : undefined;
   const chosen = streamerId || guess?.id || streamers[0]?.id || "";
-  if (!streamers.length) return <div className="import-video"><small className="muted">Add a streamer first: imported videos are clipped in a streamer's look and posted to their accounts.</small></div>;
+  if (!streamers.length) return <div className="import-video"><small className="muted">Add a streamer first: imported videos are clipped in a streamer&apos;s look and posted to their accounts.</small></div>;
   return <form className="import-video" onSubmit={async e => {
     e.preventDefault();
     if (!link || !chosen) return;
