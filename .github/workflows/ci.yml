@@ -26,7 +26,9 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # 24, like local development and deploys: its npm 11 reads package.json's sharp override the way the
+          # lockfile was written (npm 10, with Node 22, rejects the lockfile).
+          node-version: 24
           cache: npm
 
       - name: Install
@@ -77,6 +79,34 @@ jobs:
       # installed, so the tests that need them skip themselves.
       - name: Install ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      # TEMPORARY: why the jump-cut render test is 19s instead of 16.5s on Linux. Remove once fixed.
+      - name: Diagnose jump-cut render
+        continue-on-error: true
+        run: |
+          ffmpeg -version | head -1
+          cat > /tmp/diag.mjs <<'EOF'
+          import { execFileSync, execFile } from "node:child_process";
+          import { mkdtempSync } from "node:fs";
+          import { tmpdir } from "node:os";
+          import { join } from "node:path";
+          import { defaultEdit, normalizeEdit, normalizeStyle, timeline } from "./edit.mjs";
+          import { hasAudio, renderClip } from "./render.mjs";
+          const dir = mkdtempSync(join(tmpdir(), "diag-")), stream = join(dir, "stream.mp4"), out = join(dir, "clip.mp4");
+          execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=25:r=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=25",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", stream]);
+          execFile("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", stream], (e, so, se) => console.log("ffprobe audio:", JSON.stringify({ error: e?.message, code: e?.code, stdout: so, stderr: se })));
+          console.log("hasAudio(source):", await hasAudio(stream));
+          const words = [[2, 3, "one"], [3.1, 4, "two"], [7, 8, "three"], [8.1, 9, "four"], [9.6, 10.5, "five"], [10.6, 12, "six."]];
+          const energy = Array(25).fill(0.1); energy[15] = 1;
+          const e = normalizeEdit({ ...defaultEdit(normalizeStyle({ pace: { cuts: "gentle", zooms: true } }), { trimStart: 1, trimEnd: 20 }), progress: { on: true, color: "#ffffff" } }, { duration: 25 });
+          const tl = timeline(e, words, energy);
+          console.log("cuts:", JSON.stringify(tl.cuts), "length:", tl.length);
+          await renderClip(stream, { edit: e, words, width: 1280, height: 720, energy }, out, AbortSignal.timeout(180_000));
+          for (const s of ["v:0", "a:0"]) console.log(s, execFileSync("ffprobe", ["-v", "error", "-select_streams", s, "-show_entries", "stream=duration,nb_frames", "-of", "csv=p=0", out]).toString().trim());
+          console.log("format:", execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString().trim());
+          EOF
+          cp /tmp/diag.mjs ./diag.mjs && node diag.mjs; rm -f diag.mjs
 
       - name: Tests
         run: npm test
