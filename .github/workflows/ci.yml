@@ -60,6 +60,16 @@ jobs:
       - name: Zernio end to end
         run: npm run test:zernio
 
+      # Two signed-in workspaces against the dev server (mock sign-in), on the same local D1 as above.
+      - name: Workspace isolation
+        run: |
+          npm run dev -- --port 5199 > dev-server.log 2>&1 &
+          for i in $(seq 1 90); do
+            curl -s -o /dev/null http://127.0.0.1:5199/api/dashboard && break
+            sleep 2
+          done
+          npm run test:isolation || { echo "--- dev server log ---"; tail -80 dev-server.log; exit 1; }
+
   worker:
     name: Worker
     runs-on: ubuntu-latest
