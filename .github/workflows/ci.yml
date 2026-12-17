@@ -80,11 +80,6 @@ jobs:
       - name: Install ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-      # TEMPORARY: why jump cuts keep 19s of sound on Linux. Remove with .github/diag-jumpcut.mjs once fixed.
-      - name: Diagnose jump-cut sound
-        continue-on-error: true
-        run: node ../.github/diag-jumpcut.mjs
-
       - name: Tests
         run: npm test
         env:

@@ -807,15 +807,24 @@ export function filterGraph(edit, { width, height }, subtitles, { background = f
   }
   parts.push(`[${last}]format=yuv420p,setsar=1[vout]`);
   const volume = edit.frame.split?.volume ?? 0, len = fmt(tl.length);
-  // The stream's sound with the jump cuts taken out, like the picture. Each frame is first timed by its sample count,
-  // so `t` is right even when the decoder hands over frames without timestamps after the seek (Ubuntu's ffmpeg 8.0:
-  // nothing was cut and the sound ran past the picture).
-  const cutSound = gone && audio?.source ? `asetpts=N/SR/TB,aselect='not(${gone})',asetpts=N/SR/TB,` : "";
+  // The stream's sound with the jump cuts taken out, like the picture: the pieces between the cuts, trimmed and joined.
+  // (aselect on `t` left every pause in with Ubuntu's ffmpeg 8.0, so the sound ran 2.5s past a 16.5s picture.)
+  const keep = [];
+  if (gone && audio?.source) {
+    let from = 0;
+    for (const [a, b] of tl.cuts) { if (a > from) keep.push([from, a]); from = Math.max(from, b); }
+    keep.push([from, null]);
+  }
+  const piece = ([a, b], label) => `atrim=start=${fmt(a)}${b == null ? "" : `:end=${fmt(b)}`},asetpts=PTS-STARTPTS${label}`;
+  // "[0:a]" with the cuts taken out, ending in `out`.
+  const cutSound = out => keep.length < 2 ? `[0:a]${keep.length ? piece(keep[0], "") + "," : ""}aresample=48000${out}`
+    : `[0:a]asplit=${keep.length}${keep.map((_, i) => `[c${i}]`).join("")};` + keep.map((k, i) => `[c${i}]` + piece(k, `[k${i}]`)).join(";")
+      + `;${keep.map((_, i) => `[k${i}]`).join("")}concat=n=${keep.length}:v=0:a=1,aresample=48000${out}`;
   if (split && audio?.background && volume > 0) {
     const bg = `[1:a]volume=${fmt(volume)},aresample=48000`;
-    parts.push(audio.source ? `[0:a]${cutSound}aresample=48000[sa];${bg}[ba];[sa][ba]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`
+    parts.push(audio.source ? `${cutSound("[sa]")};${bg}[ba];[sa][ba]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`
       : `${bg},atrim=duration=${len},asetpts=PTS-STARTPTS[aout]`);
-  } else if (cutSound) parts.push(`[0:a]${cutSound}aresample=48000[aout]`);
+  } else if (keep.length) parts.push(cutSound("[aout]"));
   return parts.join(";");
 }
 

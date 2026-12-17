@@ -58,9 +58,10 @@ test("captions move to their place in the cut clip; the hook and progress bar us
   assert.match(ass, /Dialogue: 1,0:00:00\.00,0:00:16\.50,Hook/);
   const graph = filterGraph(e, { width: 1280, height: 720 }, "c.ass", { tl, audio: { source: true } });
   assert.match(graph, /\[0:v\]scale=1280:720,fps=30,select='not\(between\(t,3\.25,5\.75\)\)',setpts=N\/30\/TB,/);
-  assert.match(graph, /\[0:a\]asetpts=N\/SR\/TB,aselect='not\(between\(t,3\.25,5\.75\)\)',asetpts=N\/SR\/TB,aresample=48000\[aout\]/);
+  assert.match(graph, /\[0:a\]asplit=2\[c0\]\[c1\];\[c0\]atrim=start=0:end=3\.25,asetpts=PTS-STARTPTS\[k0\];\[c1\]atrim=start=5\.75,asetpts=PTS-STARTPTS\[k1\];\[k0\]\[k1\]concat=n=2:v=0:a=1,aresample=48000\[aout\]/,
+    "the sound is the pieces between the cuts, joined");
   assert.match(graph, /t\/16\.5'/, "the progress bar fills over the cut length");
-  assert.doesNotMatch(filterGraph(e, { width: 1280, height: 720 }, null, { tl, audio: { source: false } }), /aselect/, "a silent source has no sound to cut");
+  assert.doesNotMatch(filterGraph(e, { width: 1280, height: 720 }, null, { tl, audio: { source: false } }), /\[0:a\]/, "a silent source has no sound to cut");
   assert.doesNotMatch(filterGraph(make({}), { width: 1280, height: 720 }, null), /select|zoompan/, "nothing changes with pace off");
 });
 
