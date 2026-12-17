@@ -27,6 +27,18 @@ test('all tone, platform and length choices produce three distinct bounded capti
     }
   }
 });
+test('the tone changes the lead line but keeps the quote verbatim', () => {
+  const text = 'We planted tomatoes in the garden today. The tomatoes need water.';
+  const drafts = Object.fromEntries(['Casual', 'Funny', 'Professional', 'Inspirational', 'Bold']
+    .map(tone => [tone, localDrafts({ ...input, text, streamer: 'Dan', tone }).captions]));
+  assert.equal(new Set(Object.values(drafts).map(c => c[0])).size, 5);
+  assert.match(drafts.Casual[0], /^@Dan said: “/);
+  assert.match(drafts.Bold[0], /^HEAR THIS\n\n@Dan said: “/);
+  assert.match(drafts.Professional[1], /^In focus\n\n“.+” — @Dan/);
+  for (const captions of Object.values(drafts))
+    for (const caption of captions) assert.match(caption, /“(We planted tomatoes in the garden today\.|The tomatoes need water\.)”/);
+  assert.deepEqual(localDrafts({ ...input, text, tone: 'Unknown' }).captions, localDrafts({ ...input, text }).captions);
+});
 test('hashtags derive from actual words, de-duplicate, and respect toggles', () => {
   assert.deepEqual(keywordTags('tomatoes tomatoes garden', ['Dan', 'dan']), ['#Dan', '#tomatoes', '#garden']);
   const result = localDrafts({ ...input, text: 'Enjoy the garden #plants \u{1f331}', streamer: '#Dan\u{1f44b}', hashtags: false, emojis: false });
