@@ -473,7 +473,7 @@ export function polishTranscriptWords(words, { gap = 0.7, sentenceGap = 1.25 } =
   const out = (words ?? []).map(w => [...w]);
   let previous = -1, capitalize = true;
   for (let i = 0; i < out.length; i++) {
-    const [start, end, raw] = out[i];
+    const [start, , raw] = out[i];
     if (!raw) continue;
     let text = String(raw).trim().replace(/\s+([,.!?;:])/gu, "$1");
     const pause = previous >= 0 ? start - out[previous][1] : 0;

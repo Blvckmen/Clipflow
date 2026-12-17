@@ -31,7 +31,7 @@ import { PLATFORM_NAMES, downloadVideo, findYtDlp, videoLink, videoTitle } from 
 import { setWhisperLanguage, setWhisperModel, stopTranscriber, transcribe as whisper } from "./whisper.mjs";
 import { AI_BATCH, autoClipPicks, mergeAiMoments, transcriptWindows } from "./stream-pass.mjs";
 import { applyUpdate, inGitCheckout, localVersion, shouldUpdate, unzip, updateFiles } from "./update.mjs";
-import { coverageRoom, coverageWindow, crowdMoments, enqueueTrigger, eventTrigger, jobRank, pickJob } from "./triggers.mjs";
+import { coverageRoom, coverageWindow, crowdMoments, enqueueTrigger, eventTrigger, pickJob } from "./triggers.mjs";
 import { runSetupTest } from "./setup-test.mjs";
 
 // Every log line starts with the time (HH:MM:SS), so how long things take can be read off worker.log.

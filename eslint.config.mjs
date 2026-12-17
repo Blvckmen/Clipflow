@@ -20,6 +20,23 @@ const eslintConfig = defineConfig([
     ".sites-runtime/**",
   ]),
   {
+    rules: {
+      // A leading underscore marks a parameter or a destructured value that is left out on purpose, and
+      // `{ drop, ...rest }` is how we omit a key from an object.
+      "@typescript-eslint/no-unused-vars": ["warn", {
+        argsIgnorePattern: "^_",
+        varsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+        destructuredArrayIgnorePattern: "^_",
+        ignoreRestSiblings: true,
+      }],
+      // Every image here is a thumbnail or background streamed from R2 through our own signed-in API routes, a
+      // blob, or a source drawn onto the editor's canvas. There is no image optimizer on the Worker for
+      // next/image to use, so a plain <img> is the right element.
+      "@next/next/no-img-element": "off",
+    },
+  },
+  {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],
     rules: {
       // These files are vendored verbatim from shadcn@4.17.0. Keep the

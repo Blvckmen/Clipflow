@@ -187,7 +187,7 @@ export function Stage({ bundle, edit, editRef, change, video, cues, chat, tl, pl
       }
       // Word by word (wrapped like the render), with the hook's own line breaks. While placing it (paused, on the
       // title panel) it shows even after its time.
-      const hp = hookPlacement(e), placing = v.paused && L.placing;
+      const placing = v.paused && L.placing;
       hookBox.current = e.hook.text && e.hook.on !== false && (out < e.hook.seconds || placing) ? drawHook(ctx, e, out, placing) : null;
       if (hookBox.current && placing) { const b = hookBox.current; ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = "#bcfa76"; ctx.strokeRect(b.left - 16, b.top - 8, b.right - b.left + 32, b.bottom - b.top + 16); ctx.restore(); }
       if (e.progress.on) { ctx.fillStyle = e.progress.color; ctx.fillRect(0, H - 10, W * clamp(out / clipLen, 0, 1), 10); }
