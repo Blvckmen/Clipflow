@@ -807,8 +807,10 @@ export function filterGraph(edit, { width, height }, subtitles, { background = f
   }
   parts.push(`[${last}]format=yuv420p,setsar=1[vout]`);
   const volume = edit.frame.split?.volume ?? 0, len = fmt(tl.length);
-  // The stream's sound with the jump cuts taken out, like the picture.
-  const cutSound = gone && audio?.source ? `aselect='not(${gone})',asetpts=N/SR/TB,` : "";
+  // The stream's sound with the jump cuts taken out, like the picture. Each frame is first timed by its sample count,
+  // so `t` is right even when the decoder hands over frames without timestamps after the seek (Ubuntu's ffmpeg 8.0:
+  // nothing was cut and the sound ran past the picture).
+  const cutSound = gone && audio?.source ? `asetpts=N/SR/TB,aselect='not(${gone})',asetpts=N/SR/TB,` : "";
   if (split && audio?.background && volume > 0) {
     const bg = `[1:a]volume=${fmt(volume)},aresample=48000`;
     parts.push(audio.source ? `[0:a]${cutSound}aresample=48000[sa];${bg}[ba];[sa][ba]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`
