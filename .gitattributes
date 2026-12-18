@@ -1,0 +1,7 @@
+# Line endings: the repository stores LF, and checkouts keep LF on every OS, whatever core.autocrlf says.
+# Git still detects binary files (video, images, fonts) and leaves them alone.
+* text=auto eol=lf
+
+# Windows batch files run in cmd.exe, which expects CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
