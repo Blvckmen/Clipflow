@@ -136,6 +136,20 @@ the app's settings at <https://dev.twitch.tv/console/apps> add the OAuth Redirec
 3. **Open sign-ups.** `CLIPFLOW_SIGNUPS=open` lets anyone with a Twitch account create a
    workspace. Until then (the default, closed) only accounts already linked can sign in.
 
+**Staying public.** Keep `CLIPFLOW_PUBLIC=1` in `.env` for good. Every deploy without it creates
+the dashboard's Access application again and switches back to `AUTH_MODE=access`, so signed-out
+visitors meet the Access login instead of the home page. Before deploying, run
+`npm run deploy:check`: in public mode it prints a `public:` line. If that line is missing, the
+next deploy brings Access back.
+
+**Before opening sign-ups**, two things apply to every new workspace:
+
+- A workspace with no Zernio key of its own posts through the site-wide `ZERNIO_API_KEY`, so on
+  your Zernio plan and account.
+- Without `STRIPE_SECRET_KEY`, nothing is limited.
+
+Keep sign-ups closed until billing is on and each workspace brings its own Zernio key.
+
 The worker download (Connect worker → Download the worker) is uploaded to R2 by each deploy and
 served only to signed-in people (`/api/downloads/worker`); it's no longer a static file.
 
